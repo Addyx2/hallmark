@@ -68,8 +68,8 @@ work, gated on the Phase 3 managed trust service.
 
 ## Control interfaces note
 
-`apps/control/` runs the vendor and agent-operator interfaces against the real
-gateway. It has no sign-in, uses a sample identity provider and keeps state in
+`apps/control/` runs a vendor page (Freeroam and Barricades) and an agents page
+(Trackline, agents and approvals) against the real packages. It has no sign-in, uses a sample identity provider and keeps state in
 memory, so Phase 4 is not complete.
 
 ## Phase 5 note

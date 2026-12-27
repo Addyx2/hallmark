@@ -41,7 +41,7 @@ inherit the same lineage rather than invent a second identity system.
 | [`packages/barricade/`](packages/barricade/) | Provider-side enforcement middleware (`@pascaal/barricade`) |
 | [`packages/gateway/`](packages/gateway/) | Lineage gateway: provenance, signed revocation, audit log (`@pascaal/gateway`, draft, unpublished) |
 | [`examples/provider-demo/`](examples/provider-demo/) | Runnable Freeroam → Barricade demo with a local control-room dashboard |
-| [`apps/control/`](apps/control/) | Working vendor and agent-operator interfaces on the gateway, with sample identities |
+| [`apps/control/`](apps/control/) | Separate working pages for vendors (Freeroam, Barricades) and agent operators (Trackline, approvals), with sample identities |
 | [`apps/console/`](apps/console/) | A developer console with organizations, roles, projects, scoped keys, agents, grants, traffic, receipts, usage and agent-readable docs — UI preview with mocked data |
 | [`docs/product-architecture.md`](docs/product-architecture.md) | Target architecture for the hosted Pascaal Console |
 | [`docs/quickstart.md`](docs/quickstart.md) | Provider setup, framework snippets and verification scope |

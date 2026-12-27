@@ -9,6 +9,8 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { jwsParse, jwsSign, jkt, kid, HallmarkError } from '@pascaal/hallmark';
+import { freeroam, createKeyResolver } from '@pascaal/freeroam';
+import { signPolicy, loadPolicy, matchSurface } from '@pascaal/barricade';
 import {
   Gateway, RevocationStore, signRevocation, AuditLog, verifyEntries, verifyCheckpoint, verifyProvenance,
   issueAttestation, issueRootPassport, spawnPassport, approveRequest, PASSPORT_TYP,
@@ -18,13 +20,18 @@ const TENANT = 'sample-shop';
 const AUDIENCE = 'https://shop.example/';
 const APPROVAL_SEC = 8 * 3600;
 const MAX_DEPTH = 4;
-const LIMIT = { agents: 50, requests: 200, body: 262144 };
+const LIMIT = { agents: 50, requests: 1000, places: 20, body: 262144 };
 
-const ACTIONS = {
-  browse: { label: 'Browse the catalogue', method: 'GET', path: '/shop/catalogue', spends: false },
-  order: { label: 'Place an order', method: 'POST', path: '/shop/orders', spends: true },
-  refund: { label: 'Request a refund', method: 'POST', path: '/shop/refunds', spends: false },
+// Freeroam watches a place and never refuses. A barricade needs a full pass.
+// Responsible places (money moves) can be barricaded or closed, never free to roam.
+const PLACES = {
+  browse: { name: 'Catalogue', label: 'Browse the catalogue', method: 'GET', path: '/shop/catalogue', mode: 'freeroam' },
+  products: { name: 'Product pages', label: 'View product pages', method: 'GET', path: '/shop/products', mode: 'freeroam' },
+  stock: { name: 'Stock levels', label: 'Check stock levels', method: 'GET', path: '/shop/stock', mode: 'barricade' },
+  order: { name: 'Orders', label: 'Place an order', method: 'POST', path: '/shop/orders', mode: 'barricade', responsible: true, spends: true, limit: 250_00 },
+  refund: { name: 'Refunds', label: 'Request a refund', method: 'POST', path: '/shop/refunds', mode: 'barricade', responsible: true },
 };
+const BURST = { places: 4, seconds: 60 };
 
 const REASONS = {
   HLM_1001: 'The signing key is not known to this gate.',
@@ -47,7 +54,8 @@ const REASONS = {
   HLM_6002: 'This session has been cancelled.',
   HLM_6003: 'The person’s approval has been withdrawn.',
   HLM_6004: 'The stop list is out of date, so the gate stayed shut.',
-  HLM_7001: 'The shop does not let agents do this.',
+  HLM_7001: 'The agent has no permission for this.',
+  HLM_7002: 'The agent has no permission for this.',
 };
 
 const pair = (type = 'ed25519', o) => {
@@ -68,15 +76,33 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
   const auditKey = pair();
   const trust = { idpKeys: [idp.pub], auditKeys: [auditKey.pub], tenant: TENANT };
   const audit = new AuditLog({ signingKey: auditKey.priv, tenant: TENANT });
-  const rule = (a) => ({ methods: [a.method], pathPrefixes: [a.path] });
+  const places = new Map(Object.entries(PLACES).map(([id, p]) => [id, { id, ...p }]));
+  const vendorKey = pair();
+  const rule = (p) => ({ methods: [p.method], pathPrefixes: [p.path], ...(p.limit === undefined ? {} : { limits: { cost: p.limit } }) });
   const policy = {
     id: 'shop', v: 1, maxDepth: MAX_DEPTH, maxTtlSec: 120, revocation: 'strict',
-    capabilities: Object.fromEntries(Object.entries(ACTIONS).map(([id, a]) => [id, rule(a)])),
+    capabilities: {},
   };
   const gateway = new Gateway({
     tenant: TENANT, audience: AUDIENCE, idpKeys: [idp.pub], policies: [policy],
     revocation: new RevocationStore([stopKey.pub]), audit,
   });
+
+  /** The vendor signs which places are barricaded. The shop routes on the verified copy. */
+  let barricades;
+  function publishPolicy() {
+    const walled = [...places.values()].filter((p) => p.mode !== 'freeroam');
+    const capabilities = Object.fromEntries(walled.map((p) => [p.id, rule(p)]));
+    barricades = loadPolicy(signPolicy(vendorKey.priv, {
+      v: 1, id: policy.id, tenant: TENANT, audience: AUDIENCE, capabilities,
+      surfaces: walled.map((p) => ({
+        id: p.id, gate: 'grant', tier: 1, capability: p.id, methods: [p.method], pathPrefixes: [p.path], revocation: 'strict',
+      })),
+    }), createKeyResolver([vendorKey.pub]));
+    // A closed place stays walled but no permission opens it.
+    policy.capabilities = Object.fromEntries(walled.filter((p) => p.mode === 'barricade').map((p) => [p.id, rule(p)]));
+  }
+  publishPolicy();
 
   const person = { id: `person_${randomUUID().slice(0, 8)}`, name: 'Sample operator' };
   const agents = new Map();
@@ -103,7 +129,7 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
 
   function addAgent({ name, caps, parent, limit }) {
     need(typeof name === 'string' && name.trim() && name.trim().length <= 60, 'Give the agent a name of up to 60 characters.');
-    need(Array.isArray(caps) && caps.length && caps.every((c) => Object.hasOwn(ACTIONS, c)), 'Choose at least one permission.');
+    need(Array.isArray(caps) && caps.length && caps.every((c) => places.has(c)), 'Choose at least one permission.');
     need(agents.size < LIMIT.agents, 'This preview holds up to 50 agents.');
     const id = `agt_${randomUUID().slice(0, 8)}`;
     const a = { id, name: name.trim(), caps: [...new Set(caps)].sort(), key: pair(), spid: `spid://${TENANT}/${id}`, createdAt: nowSec() };
@@ -131,11 +157,11 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
   }
 
   /** Issue one single-use pass per level, each signed by the agent above it. */
-  function issuePasses(chain, cost) {
+  function issuePasses(chain, cost, register = true) {
     const [root] = chain;
     const passes = [];
     let passport = issueRootPassport({ attestation: root.attestation, agentKey: root.key.priv, profile: 'default', budget: budget(1, cost), ttl: 60 });
-    gateway.registerRoot(passport, root.key.pub);
+    if (register) gateway.registerRoot(passport, root.key.pub);
     passes.push(passport);
     chain.slice(1).forEach((a, i) => {
       const parent = passport;
@@ -145,7 +171,7 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
         // Never outlive the parent if the clock ticks between the two.
         ttl: 30,
       });
-      gateway.registerSpawn({ parent, ...s, key: a.key.pub });
+      if (register) gateway.registerSpawn({ parent, ...s, key: a.key.pub });
       passport = s.passport;
       passes.push(passport);
     });
@@ -163,6 +189,19 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
     body: action.method === 'POST' ? JSON.stringify({ amount }) : undefined,
   });
 
+  const entryOf = (from) => audit.entries.slice(from).filter((e) => /^(passport|session)\./.test(e.event)).at(-1);
+
+  /** Things worth a look. Flags never change what Freeroam does. */
+  function flagsFor(r) {
+    if (!r.agent) return [];
+    const before = requests.filter((x) => x !== r && x.agent === r.agent && x.receipt);
+    const recent = before.filter((x) => x.at >= r.at - BURST.seconds);
+    return [
+      ...(before.length ? [] : ['First visit']),
+      ...(new Set([r, ...recent].map((x) => x.action)).size >= BURST.places ? ['Many places in a minute'] : []),
+    ];
+  }
+
   /** Carry a request to the vendor and record what the gate decided. */
   async function deliver(r, run) {
     freshStops();
@@ -171,35 +210,50 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
     try {
       const { response, passport } = await run();
       const body = await response.json();
-      r.outcome = response.ok ? 'admitted' : 'refused';
+      r.outcome = !response.ok ? 'refused' : r.mode === 'freeroam' ? 'observed' : 'admitted';
       r.code = body.hallmark_error;
-      if (!r.code && !response.ok) r.reason = body.error;
+      if (body.message) r.reason = body.message;
+      else if (!r.code && !response.ok) r.reason = body.error;
       if (passport) {
         r.session = jwsParse(passport).payload.sub;
-        r.bundle = gateway.exportProvenance(r.session);
+        if (r.mode !== 'freeroam') r.bundle = gateway.exportProvenance(r.session);
       }
     } catch (e) {
       if (!(e instanceof HallmarkError)) throw e;
       r.outcome = 'refused';
       r.code = e.code;
     }
+    if (r.mode === 'freeroam' && entryOf(from)) {
+      r.identified = entryOf(from).event === 'passport.observed';
+      r.reason = r.identified
+        ? 'Freeroam recorded a signed pass and let the agent through. It does not check the whole chain.'
+        : 'Freeroam recorded a visitor it could not identify, and let it through.';
+      r.flags = flagsFor(r);
+    }
+    if (/^HLM_700[12]$/.test(r.code) && places.get(r.action).mode === 'closed') r.reason = 'The vendor has closed this place to agents.';
     r.reason ??= r.code ? (REASONS[r.code] ?? 'The pass did not meet the gate’s rules.') : 'Every check passed.';
-    const entry = audit.entries.slice(from).filter((e) => /^(passport|session)\./.test(e.event)).at(-1);
+    const entry = entryOf(from);
     if (entry) r.receipt = { seq: entry.seq, hash: entry.hash };
     r.decidedAt = nowSec();
     return r;
   }
 
   const record = (r) => {
-    requests.unshift({ id: `req_${randomUUID().slice(0, 8)}`, at: nowSec(), ...r });
-    if (requests.length > LIMIT.requests) requests.length = LIMIT.requests;
+    // Trackline has to be complete, so the preview stops taking requests rather than forgetting some.
+    need(requests.length < LIMIT.requests, 'This preview holds up to 1,000 requests. Restart it to continue.', 409);
+    requests.unshift({ id: `req_${randomUUID().slice(0, 8)}`, at: nowSec(), mode: places.get(r.action).mode, ...r });
     return requests[0];
   };
 
   const sendFor = (r) => deliver(r, async () => {
     const chain = lineage(agents.get(r.agent));
-    const action = ACTIONS[r.action];
-    const passport = issuePasses(chain, r.amount).at(-1);
+    const action = places.get(r.action);
+    r.mode = action.mode;
+    const roaming = action.mode === 'freeroam';
+    // Freeroam checks neither, so the operator's side holds back agents that may no longer act.
+    if (roaming && chain.some((a) => a.stopped)) HallmarkError.fail('HLM_6001', 'key_revoked');
+    if (roaming && chain[0].expiresAt <= nowSec()) HallmarkError.fail('HLM_2001', 'expired');
+    const passport = issuePasses(chain, r.amount, !roaming).at(-1);
     const approval = chain.length > 1
       ? approveRequest({ rootKey: chain[0].key.priv, passport, method: action.method, path: action.path }) : undefined;
     return { passport, response: await send(action, { passport, approval, amount: r.amount }) };
@@ -208,11 +262,11 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
   async function addRequest({ agent, action, amount = 0 }) {
     const a = agents.get(agent);
     need(a, 'That agent does not exist.', 404);
-    need(Object.hasOwn(ACTIONS, action), 'Choose an action.');
+    need(places.has(action), 'Choose a place.');
     need(Number.isSafeInteger(amount) && amount >= 0 && amount <= 100_000_00, 'Enter an amount between £0 and £100,000.');
-    need(!ACTIONS[action].spends || amount > 0, 'Enter the order amount.');
+    need(!places.get(action).spends || amount > 0, 'Enter the order amount.');
     const r = record({
-      agent, action, amount: ACTIONS[action].spends ? amount : 0, person: person.id,
+      agent, action, amount: places.get(action).spends ? amount : 0, person: person.id,
       chain: lineage(a).map(({ id, name }) => ({ id, name })), outcome: a.parent ? 'waiting' : 'sending',
     });
     return a.parent ? r : sendFor(r);
@@ -231,37 +285,37 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
 
   /** Dishonest visitors, each with a throwaway identity, sent through the real gate. */
   const TESTS = {
-    nopass: { label: 'Visitor with no pass', run: async () => ({ response: await send(ACTIONS.browse) }) },
+    nopass: { label: 'Visitor with no pass', run: async () => ({ response: await send(places.get('refund')) }) },
     reused: {
       label: 'Agent reusing a pass',
       run: async (chain) => {
         const passport = issuePasses(chain.slice(0, 1), 0)[0];
-        await (await send(ACTIONS.browse, { passport })).arrayBuffer();
-        return { passport, response: await send(ACTIONS.browse, { passport }) };
+        await (await send(places.get('refund'), { passport })).arrayBuffer();
+        return { passport, response: await send(places.get('refund'), { passport }) };
       },
     },
     unapproved: {
       label: 'Sub-agent without root approval',
-      run: async (chain) => { const passport = issuePasses(chain, 0).at(-1); return { passport, response: await send(ACTIONS.browse, { passport }) }; },
+      run: async (chain) => { const passport = issuePasses(chain, 0).at(-1); return { passport, response: await send(places.get('refund'), { passport }) }; },
     },
     altered: {
       label: 'Sub-agent that widened its own pass',
       run: async (chain) => {
         const passport = issuePasses(chain, 0).at(-1);
         const c = structuredClone(jwsParse(passport).payload);
-        c.hlm.caps = ['browse', 'order'];
+        c.hlm.caps = ['order', 'refund'];
         const key = chain[1].key.priv;
         const forged = jwsSign('EdDSA', key, { typ: PASSPORT_TYP, kid: kid(key) }, c).jws;
-        const approval = approveRequest({ rootKey: chain[0].key.priv, passport: forged, ...ACTIONS.order });
-        return { passport, response: await send(ACTIONS.order, { passport: forged, approval, amount: 100 }) };
+        const approval = approveRequest({ rootKey: chain[0].key.priv, passport: forged, method: 'POST', path: places.get('order').path });
+        return { passport, response: await send(places.get('order'), { passport: forged, approval, amount: 100 }) };
       },
     },
   };
 
   async function test(name) {
     need(Object.hasOwn(TESTS, name), 'Unknown test.', 404);
-    const root = { ...pairAgent('Test root'), caps: ['browse', 'order'] };
-    const child = { ...pairAgent('Test sub-agent'), caps: ['browse'] };
+    const root = { ...pairAgent('Test root'), caps: ['order', 'refund'] };
+    const child = { ...pairAgent('Test sub-agent'), caps: ['refund'] };
     if (name !== 'nopass') {
       root.attestation = issueAttestation({
         idpKey: idp.priv, issuer: 'https://identity.sample/', human: 'person_test', audience: AUDIENCE, tenant: TENANT,
@@ -272,22 +326,63 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
     }
     const shown = { nopass: [], reused: [root], unapproved: [root, child], altered: [root, child] }[name];
     const r = record({
-      test: true, label: TESTS[name].label, action: name === 'altered' ? 'order' : 'browse', amount: 0,
+      test: true, label: TESTS[name].label, action: name === 'altered' ? 'order' : 'refund', amount: 0,
       person: name === 'nopass' ? undefined : 'person_test', chain: shown.map(({ name: n }) => ({ name: n })), outcome: 'sending',
     });
     return deliver(r, () => TESTS[name].run([root, child]));
   }
+  /** A visitor that shows no pass, sent to a place anyone can roam. */
+  async function stranger() {
+    const place = [...places.values()].find((p) => p.mode === 'freeroam');
+    need(place, 'Every place has a barricade, so there is nowhere to roam.', 409);
+    const r = record({ test: true, label: 'Visitor with no pass', action: place.id, amount: 0, chain: [], outcome: 'sending' });
+    return deliver(r, async () => ({ response: await send(place) }));
+  }
+
+  const limitOk = (v) => Number.isSafeInteger(v) && v > 0 && v <= 100_000_00;
+  function addPlace({ name, address, mode }) {
+    need(places.size < LIMIT.places, `This preview holds up to ${LIMIT.places} places.`);
+    need(typeof name === 'string' && name.trim() && name.trim().length <= 40, 'Give the place a name of up to 40 characters.');
+    need(typeof address === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(address), 'Use lowercase letters, numbers and dashes for the address.');
+    need(['freeroam', 'barricade'].includes(mode), 'Choose Freeroam or a barricade.');
+    const path = `/shop/${address}`;
+    // Barricades match by the start of an address, so one place may not begin with another.
+    need([...places.values()].every((p) => !p.path.startsWith(path) && !path.startsWith(p.path)), 'That address overlaps a place you already have.', 409);
+    const id = `place_${randomUUID().slice(0, 8)}`;
+    places.set(id, { id, name: name.trim(), label: `Visit ${name.trim()}`, method: 'GET', path, mode });
+    return placeChanged(places.get(id));
+  }
+  function changePlace(id, { mode, limit }) {
+    const p = places.get(id);
+    need(p, 'That place does not exist.', 404);
+    need(mode !== undefined || limit !== undefined, 'Nothing to change.');
+    need(mode === undefined || ['freeroam', 'barricade', 'closed'].includes(mode), 'Choose Freeroam, barricade or closed.');
+    need(mode !== 'freeroam' || !p.responsible, 'Orders and refunds always need a barricade.');
+    need(limit === undefined || (p.spends && (limit === null || limitOk(limit))), 'Enter a limit above £0 and up to £100,000.');
+    if (mode) p.mode = mode;
+    if (limit === null) delete p.limit; else if (limit !== undefined) p.limit = limit;
+    return placeChanged(p);
+  }
+  function placeChanged(p) {
+    publishPolicy();
+    audit.append({ ts: nowSec(), event: 'policy.changed', tid: TENANT, place: p.id, path: p.path, mode: p.mode, limit: p.limit ?? null });
+    return { id: p.id };
+  }
+
   const pairAgent = (name) => ({ name, key: pair(), spid: `spid://${TENANT}/test-${randomUUID().slice(0, 8)}` });
 
   // ---- views: each side only gets what it needs, and never a private key ----
 
-  const requestView = ({ bundle, ...r }) => ({ ...r, evidence: !!bundle, actionLabel: ACTIONS[r.action].label });
-  const actionView = () => Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, spends: a.spends, open: Object.hasOwn(policy.capabilities, id) }));
+  const requestView = ({ bundle, ...r }) => {
+    const p = places.get(r.action);
+    return { ...r, evidence: !!bundle, actionLabel: p.label, place: p.name, path: p.path };
+  };
+  const placeView = (p) => ({ id: p.id, name: p.name, label: p.label, path: p.path, mode: p.mode, spends: !!p.spends });
 
   function operatorState() {
     gateway.prune();
     return {
-      person, actions: actionView(), maxDepth: MAX_DEPTH, startedAt,
+      person, vendor: 'Sample shop', places: [...places.values()].map(placeView), maxDepth: MAX_DEPTH, startedAt,
       agents: [...agents.values()].map((a) => {
         const by = halted(a);
         return {
@@ -306,12 +401,23 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
     const visitors = new Map();
     for (const r of seen) {
       if (r.test) continue;
-      const v = visitors.get(r.agent) ?? { id: r.agent, chain: r.chain, person: r.person, admitted: 0, refused: 0, lastSeen: r.at };
+      const v = visitors.get(r.agent) ?? { id: r.agent, chain: r.chain, person: r.person, observed: 0, admitted: 0, refused: 0, lastSeen: r.at, places: [] };
       v[r.outcome]++;
+      const { name } = places.get(r.action);
+      if (!v.places.includes(name)) v.places.push(name);
       visitors.set(r.agent, v);
     }
     return {
-      actions: actionView(), startedAt,
+      startedAt,
+      places: [...places.values()].map((p) => {
+        const here = seen.filter((r) => r.action === p.id);
+        const n = (f) => here.filter(f).length;
+        return {
+          ...placeView(p), responsible: !!p.responsible, limit: p.limit,
+          visits: n((r) => r.mode === 'freeroam'), identified: n((r) => r.identified),
+          admitted: n((r) => r.outcome === 'admitted'), refused: n((r) => r.outcome === 'refused'),
+        };
+      }),
       requests: seen.map(requestView),
       agents: [...visitors.values()].map((v) => {
         const a = agents.get(v.id);
@@ -372,13 +478,9 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
       need(typeof b.blocked === 'boolean', 'Choose block or allow.');
       agentOr404(id).blocked = b.blocked; publishStops(); return { ok: true };
     }],
-    ['POST', /^\/api\/vendor\/actions\/(\w+)$/, ([id], b) => {
-      need(Object.hasOwn(ACTIONS, id), 'Unknown action.', 404);
-      need(typeof b.open === 'boolean', 'Choose open or closed.');
-      if (b.open) policy.capabilities[id] = rule(ACTIONS[id]); else delete policy.capabilities[id];
-      audit.append({ ts: nowSec(), event: 'policy.changed', tid: TENANT, action: id, open: b.open });
-      return { ok: true };
-    }],
+    ['POST', /^\/api\/vendor\/places$/, (_, b) => addPlace(b)],
+    ['POST', /^\/api\/vendor\/places\/(\w+)$/, ([id], b) => changePlace(id, b)],
+    ['POST', /^\/api\/vendor\/freeroam\/visitor$/, async () => requestView(await stranger())],
     ['POST', /^\/api\/vendor\/tests\/(\w+)$/, async ([name]) => requestView(await test(name))],
     ['POST', /^\/api\/vendor\/log\/check$/, () => checkLog()],
     ['POST', /^\/api\/evidence\/check$/, (_, b) => checkEvidence(b)],
@@ -393,8 +495,39 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
   };
 
   const gate = gateway.middleware({ onError: (e) => process.stderr.write(`gateway: ${e.message}\n`) });
+  /** Freeroam: note who came, then always let them through. */
+  const roam = freeroam({
+    audience: AUDIENCE, tenant: TENANT,
+    resolveKey: (id) => createKeyResolver([...agents.values()].map((a) => a.key.pub))(id),
+    onEvent: (e) => audit.append({ ...e, ts: Math.floor(e.ts / 1000), watched: true }),
+  });
+
+  /** The vendor's own ceiling, checked against what the pass says it may spend. */
+  function overLimit(req, surface) {
+    const limit = barricades.capabilities[surface.capability].limits?.cost;
+    if (limit === undefined) return false;
+    let claims;
+    try { claims = jwsParse(/^Hallmark (\S+)$/.exec(req.headers.authorization ?? '')?.[1]).payload; } catch { return false; }
+    if (!(claims.hlm?.budget?.cost > limit)) return false;
+    audit.append({
+      ts: nowSec(), event: 'passport.rejected', tid: TENANT, session: String(claims.sub), method: req.method, path: surface.pathPrefixes[0],
+      code: 'HLM_5001', reason: 'budget_inflated',
+    });
+    return true;
+  }
+
+  function door(req, res) {
+    const next = () => shop(req, res).catch((e) => json(res, e.status ?? 500, { error: e.status ? e.message : 'internal' }));
+    const surface = matchSurface(barricades, req.method, req.url.split('?')[0]);
+    if (!surface) return roam(req, res, next);
+    if (overLimit(req, surface)) {
+      return json(res, 403, { error: 'budget_inflated', hallmark_error: 'HLM_5001', message: 'This is above the limit the vendor set at this barricade.' });
+    }
+    return gate(req, res, next);
+  }
+
   async function shop(req, res) {
-    const action = Object.values(ACTIONS).find((a) => a.method === req.method && a.path === req.url);
+    const action = [...places.values()].find((a) => a.method === req.method && a.path === req.url);
     if (!action) return json(res, 404, { error: 'not_found' });
     if (!action.spends) return json(res, 200, { ok: true });
     const { amount } = await readBody(req);
@@ -404,12 +537,15 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
     return json(res, 200, { ok: true });
   }
 
-  const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+  const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
+  const FILES = Object.fromEntries(['index.html', 'vendor.html', 'agents.html', 'shared.js', 'vendor.js', 'agents.js', 'styles.css']
+    .map((n) => [`/${n}`, [n, TYPES[n.split('.')[1]]]]));
+  FILES['/'] = FILES['/index.html'];
   const server = http.createServer(async (req, res) => {
     const path = req.url.split('?')[0];
     try {
       if (path.startsWith('/shop/')) {
-        gate(req, res, () => shop(req, res).catch((e) => json(res, e.status ?? 500, { error: e.status ? e.message : 'internal' })));
+        door(req, res);
         return;
       }
       const file = req.method === 'GET' && Object.hasOwn(FILES, path) && FILES[path];
@@ -437,12 +573,20 @@ export function createControl({ port = 4330, host = '127.0.0.1', seed = true } =
     base = `http://127.0.0.1:${server.address().port}`;
     publishStops();
     if (seed) {
-      const root = addAgent({ name: 'Purchasing lead', caps: ['browse', 'order', 'refund'], limit: 500_00 });
-      const scout = addAgent({ name: 'Price scout', caps: ['browse'], parent: root.id });
-      const buyer = addAgent({ name: 'Order placer', caps: ['browse', 'order'], parent: root.id });
-      await addRequest({ agent: root.id, action: 'browse' });
-      await decide((await addRequest({ agent: scout.id, action: 'browse' })).id, true);
-      await test('nopass');
+      const root = addAgent({ name: 'Purchasing lead', caps: Object.keys(PLACES), limit: 500_00 });
+      const scout = addAgent({ name: 'Price scout', caps: ['browse', 'products', 'stock'], parent: root.id });
+      const buyer = addAgent({ name: 'Order placer', caps: ['browse', 'stock', 'order'], parent: root.id });
+      const visit = async (a, action) => {
+        const r = await addRequest({ agent: a.id, action });
+        if (r.outcome === 'waiting') await decide(r.id, true);
+      };
+      await visit(root, 'browse');
+      await visit(scout, 'browse');
+      await visit(scout, 'products');
+      await visit(scout, 'stock');
+      await visit(scout, 'refund');
+      await stranger();
+      await visit(buyer, 'stock');
       await addRequest({ agent: buyer.id, action: 'order', amount: 42_00 });
     }
     return server.address().port;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="Hallmark for vendors who receive AI agents and for the people who run them.">
+  <meta name="description" content="Hallmark shows who is responsible for an AI agent and where it has been.">
   <meta name="hallmark-api" content="">
   <title>Hallmark</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b1220'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='20' fill='white' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
@@ -13,21 +13,14 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..650&family=Geist+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-  <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true">P</span><span>Pascaal</span><i aria-hidden="true">/</i><strong>Hallmark</strong></div>
-    <div class="sides" role="group" aria-label="Choose an interface">
-      <button type="button" data-side="vendor">Receive agents</button>
-      <button type="button" data-side="operator">Run agents</button>
+<body class="start">
+  <header class="top"><a class="brand" href="index.html"><span class="mark" aria-hidden="true">P</span><span>Pascaal</span><i aria-hidden="true">/</i><strong>Hallmark</strong></a><p class="sample">Preview with sample identities. No sign-in, and it resets on restart.</p></header>
+  <main>
+    <h1>Know whose agent it is, and where it has been.</h1>
+    <div class="doors">
+      <a class="door" href="vendor.html"><h2>I receive agents</h2><p>Let agents roam the open parts of your site, and put barricades where it matters.</p><span>Open the vendor page</span></a>
+      <a class="door" href="agents.html"><h2>I run agents</h2><p>Follow every agent on its Trackline, approve what it asks for, and stop it.</p><span>Open the agents page</span></a>
     </div>
-    <p class="sample">Preview with sample identities. No sign-in, and it resets on restart.</p>
-  </header>
-  <div class="shell">
-    <nav id="nav" aria-label="Sections"></nav>
-    <main id="main" tabindex="-1"></main>
-  </div>
-  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-  <div id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="app.js"></script>
+  </main>
 </body>
 </html>
