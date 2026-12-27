@@ -1,6 +1,7 @@
 # Hallmark Product Family — the six products, one loop
 
-**Status: DESIGN NOTE — product components designed only, not implemented. Not normative.**
+**Status: DESIGN NOTE. Not normative.** A local preview of these parts runs in
+`apps/control`; see §8 for how it uses the names. No hosted product exists.
 Vocabulary companion to `Seal-v2-Design.md` and v1 `Hallmark-Agent-Identity-Spec.md`.
 Everything here rides the v1 core (attestation, lineage, grants-as-passports, audit).
 The product family is one closed loop: user leash → agent imprint → provider gate →
@@ -122,8 +123,8 @@ agent MITMs the proof.
 | v1 primitives: attestation, lineage L1–L13, revocation, replay, budgets, caps | built and vector-tested in the spec reference |
 | audit log (§14) | specified, not implemented |
 | gate pipeline V1–V10 | partially implemented in the draft provider harness (Freeroam observe, Barricade enforce); not a full gateway |
-| grants as passports (cap + budget + jti) | primitives built and vector-tested; the leash that mints them is designed only |
-| Hallmark leash, Imprint, Barricade product policy, Trackline | designed only; not built as products |
+| grants as passports (cap + budget + jti) | primitives built and vector-tested; a local preview mints them in `apps/control` |
+| Hallmark leash, Imprint, Barricade product policy, Trackline | local preview in `apps/control`; not built as products |
 
 Designed only, not built — each wants its own spec shape:
 
@@ -166,3 +167,18 @@ Each step creates the adoption base the next one requires.
    build evasion detection, and detection heuristics stay out of scope.
 4. **Barricade policy authorship** — human-configured per provider, or minted
    through a marketplace so providers can adopt a baseline policy in one click?
+
+## 8. How the preview uses these names
+
+`apps/control` is for every kind of agent, not only shopping agents. Where it differs
+from the sections above, this table describes what is built.
+
+| Name | In the preview |
+| --- | --- |
+| **Agents** | Where root agents are connected over MCP or the API, and agents are added, paused and removed. |
+| **Imprint** | Given to a root agent. Names the responsible person and covers every sub-agent below it. For agents. |
+| **Leash** | Approvals and guardrails set by the person. They hold however the agent connects, and the agent cannot change them. |
+| **Grants** | The limits passed to each agent. A sub-agent never gets more than its parent. |
+| **Trackline** | Where each agent has been, matched to the vendor's log. |
+| **Seal** | The mark left on a file an agent made. For files. See `Seal-v2-Design.md`. |
+| **API keys** | One key for each root agent, used over MCP or the API. |

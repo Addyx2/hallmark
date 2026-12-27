@@ -17,7 +17,8 @@ who is responsible for it. Three products, one thesis: agents should be
 
 Every action carrying a valid Hallmark passport resolves to one responsible
 human. Non-cooperating traffic stays unattributed; Hallmark is not a bot
-detector. Keys are pinned locally — no URL or remote discovery.
+detector. Passport keys are pinned locally, with no URL or remote discovery. Signed
+requests from outside agents are checked against providers the vendor lists.
 
 Hallmark is the foundation: Ed25519 with ES256 fallback, RFC 8785 JCS,
 short-lived passes, disjoint budget slices. Plots and Waterguard are designed to
@@ -39,7 +40,11 @@ inherit the same lineage rather than invent a second identity system.
 | [`packages/hallmark-core/`](packages/hallmark-core/) | Workspace package for v1 primitives (`@pascaal/hallmark`, draft, unpublished) |
 | [`packages/freeroam/`](packages/freeroam/) | Observe-only attribution middleware (`@pascaal/freeroam`) |
 | [`packages/barricade/`](packages/barricade/) | Provider-side enforcement middleware (`@pascaal/barricade`) |
+| [`packages/gateway/`](packages/gateway/) | Lineage gateway: provenance, signed revocation, audit log (`@pascaal/gateway`, draft, unpublished) |
+| [`packages/webbotauth/`](packages/webbotauth/) | Signed web requests, following the Web Bot Auth draft (`@pascaal/webbotauth`, draft, unpublished) |
+| [`packages/seal/`](packages/seal/) | Seals: signed marks on files agents made (`@pascaal/seal`, draft, unpublished) |
 | [`examples/provider-demo/`](examples/provider-demo/) | Runnable Freeroam → Barricade demo with a local control-room dashboard |
+| [`apps/control/`](apps/control/) | Vendor accounts at `/vendor` (Freeroam, Barricades) and agent user accounts at `/agentuser` (Agents, Leash, Grants, Trackline, Seals, API keys), with MCP and API connections |
 | [`apps/console/`](apps/console/) | A developer console with organizations, roles, projects, scoped keys, agents, grants, traffic, receipts, usage and agent-readable docs — UI preview with mocked data |
 | [`docs/product-architecture.md`](docs/product-architecture.md) | Target architecture for the hosted Pascaal Console |
 | [`docs/quickstart.md`](docs/quickstart.md) | Provider setup, framework snippets and verification scope |
@@ -70,10 +75,11 @@ integration. [`PRODUCT.md`](PRODUCT.md) defines the buyer and the 15-minute MVP;
 npm install               # at the repo root; links the workspace packages
 npm run test:all
 npm run start --workspace @pascaal/provider-demo
+npm run start:control     # Hallmark control, in preview mode, at http://127.0.0.1:4330/
 npm run start:console     # console UI preview at http://127.0.0.1:4320/
 ```
 
-`npm run test:all` runs the workspace suites for packages, demo/dashboard, console UI and landing site; core smoke (6) runs separately via its workspace. The spec suite stays separate with 38 vectors.
+`npm run test:all` runs the workspace suites for packages, demo/dashboard, console UI, landing site and control interfaces; core smoke (6) runs separately via its workspace. The spec suite stays separate with 38 vectors.
 
 `packages/hallmark-core/src/index.js` is a semantic copy of
 `spec/test-vectors/hallmark-ref.mjs`; only the header changed. Full conformance

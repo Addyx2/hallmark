@@ -7,8 +7,34 @@ Versions are **SDK** versions. The protocol remains **draft v1** and is not rati
 
 ## [Unreleased]
 
+### Fixed
+
+- Reference verifier: enforces attestation expiry, limits the root agent to the
+  attested capabilities and budget, and no longer crashes on a valid PoP JWS.
+- Barricade: replay and budget state now persist across requests by default, and
+  alternate path spellings no longer skip a gated surface.
+- `budget_overlap` maps to HTTP 403, as the spec states.
+
 ### Added
 
+- `apps/control`: separate vendor accounts at `/vendor` (Freeroam, Barricades, Known agents,
+  Proof) and agent user accounts at `/agentuser` for agents of any kind (Agents, Leash, Grants,
+  Trackline, Seals, API keys). Root agents connect over MCP or an API with a key, and their Imprint covers
+  every sub-agent. Sign-in by email code, Google or GitHub, a separate
+  workspace for each account, and storage that survives a restart.
+- `render.yaml` and `DEPLOY.md`: how the accounts server is hosted behind
+  `hallmark.pascaal.com`.
+- `packages/webbotauth`: signs and checks web requests, following the Web Bot Auth
+  draft. Barricades can require it, so a copied pass is refused; Freeroam uses it to
+  name outside agents from providers the vendor lists.
+- `packages/seal`: signed marks on files agents made, inside PNG, JPEG, PDF, HTML, SVG
+  and Markdown, or as a separate `.seal` file. Checked offline.
+- Root approval: the root agent signs every request made by an agent below it.
+  The gateway requires it by default.
+- `packages/gateway`: traces an agent to the human who authorized it. Attestation
+  resolution, lineage L1–L13, parent-signed spawn authorization, disjoint budgets,
+  request-bound proof of possession, signed revocation that also stops descendants,
+  a hash-chained audit log with signed checkpoints, and offline evidence checking.
 - `packages/freeroam`: observe-only attribution middleware. Reads
   `Authorization: Hallmark <jws>` and `X-Hallmark-*` headers, verifies JWS and
   basic passport claims with local pinned keys, and emits PII-redacted events.

@@ -40,7 +40,8 @@ Keys are pinned locally and never discovered by URL or remote lookup. See
 
 This phase is a **draft product harness**, not L2 conformance. Lineage anchoring,
 attestation resolution, PoP, signed revocation manifests and a chained audit log
-remain outside these packages. Stale revocation is rejected by strict profiles;
+remain outside these packages; `packages/gateway` now implements them for a single
+process. Durable shared state and hosted minting remain Phase 3 work. Stale revocation is rejected by strict profiles;
 lower-risk profiles may degrade only with an alert. Do not call the middleware
 ratified or production-ready.
 
@@ -64,6 +65,14 @@ This is a **preview of the Leash + Trackline surface**, not Phase 4 complete: it
 has no accounts, no persistence, no hosted registry, no key custody and no
 billing. The hosted `apps/leash` and `apps/trackline` product is still later
 work, gated on the Phase 3 managed trust service.
+
+## Control interfaces note
+
+`apps/control/` runs vendor pages (Freeroam, Barricades) and agent pages (Agents,
+Leash, Grants, Trackline, Seals) against the real packages. Root agents connect over
+MCP or an API with a key; MCP's OAuth sign-in is not built. It has sign-in and
+saved data, but uses a sample identity provider, runs as one process and has had no
+independent security review, so Phase 4 is not complete.
 
 ## Phase 5 note
 

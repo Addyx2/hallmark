@@ -1,0 +1,28 @@
+# The Hallmark accounts server: /vendor, /agentuser and the addresses agents connect to.
+# One server with a disk, because workspaces stay open in memory and are saved in SQLite.
+# Do not raise the number of instances above one. The front page is hosted separately.
+services:
+  - type: web
+    name: hallmark-control
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    buildCommand: npm ci
+    startCommand: node apps/control/server.mjs
+    healthCheckPath: /healthz
+    disk:
+      name: hallmark-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: HOST, value: 0.0.0.0 }
+      - { key: HALLMARK_DATA, value: /var/data }
+      - { key: HALLMARK_URL, value: "https://hallmark.pascaal.com" }
+      - { key: HALLMARK_EMAIL_FROM, value: "Hallmark <codes@hallmark.pascaal.com>" }
+      - { key: HALLMARK_SECRET, generateValue: true }
+      - { key: RESEND_API_KEY, sync: false }
+      - { key: GOOGLE_CLIENT_ID, sync: false }
+      - { key: GOOGLE_CLIENT_SECRET, sync: false }
+      - { key: GITHUB_CLIENT_ID, sync: false }
+      - { key: GITHUB_CLIENT_SECRET, sync: false }

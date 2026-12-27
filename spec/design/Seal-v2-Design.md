@@ -1,6 +1,8 @@
 # Seal v2 — Ownership Seals on Original Works
 
-**Status: DESIGN NOTE — reviewed, not implemented. Not normative.**
+**Status: DESIGN NOTE, partly implemented in `packages/seal`. Not normative.**
+The package embeds the whole signed chain rather than only `root`, so a seal can be
+checked offline. It has no `exp`, licence, payee, derivations or registry payments.
 Companion to `../Hallmark-Agent-Identity-Spec.md` (cited below as v1 `§N`).
 No v1 change is required for this design; it is a new claim type verified by the
 existing v1 pipeline. The name "Seal" is deliberately reused: v1 Seal fingerprints

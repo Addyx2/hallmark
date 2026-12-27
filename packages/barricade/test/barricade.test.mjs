@@ -287,3 +287,25 @@ test('BudgetLedger refuses duplicate charges and clamps at zero', () => {
   assert.equal(ledger.charge('jti-1', 'sqn-2', { req: 5, cost: 999 }), true);
   assert.deepEqual(ledger.remaining('jti-1'), { req: 0, cost: 0 });
 });
+
+test('alternate path spellings cannot skip a gated surface', () => {
+  const policy = makePolicy(ed25519());
+  for (const path of ['/API/checkout', '//api/checkout', '/x/../api/checkout', '/%61pi/checkout', '/api/./checkout']) {
+    const result = evaluateBarricade({ method: 'POST', path, headers: {} }, { policy, keys: [], now: NOW });
+    assert.equal(result.decision, 'deny', path);
+  }
+  assert.equal(evaluateBarricade({ method: 'POST', path: '/api/other', headers: {} }, { policy, keys: [], now: NOW }).decision, 'passthrough');
+});
+
+test('middleware suppresses replay without a caller-supplied cache', () => {
+  const agent = ed25519();
+  const { jws } = [makePassport(agent)].map((p) => (typeof p === 'string' ? { jws: p } : p))[0];
+  const gate = barricade({ policy: makePolicy(ed25519()), keys: [agent.publicJwk], now: NOW, revocation: makeRevocation() });
+  const outcomes = [1, 2].map(() => {
+    let allowed = false;
+    gate({ method: 'POST', path: '/api/checkout', headers: { authorization: `Hallmark ${jws}` } },
+      { setHeader() {}, end() {}, once() {} }, () => { allowed = true; });
+    return allowed;
+  });
+  assert.deepEqual(outcomes, [true, false]);
+});

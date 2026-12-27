@@ -7,7 +7,9 @@ reference implementation, `packages/hallmark-core`, `packages/freeroam` and
 `packages/barricade` are suitable for evaluation, integration work and
 conformance testing. The provider packages are a draft harness, not L2 gateway:
 they do not walk lineage, resolve attestations, require PoP, verify signed
-revocation manifests, or persist a chained audit log. Do not treat them as a
+revocation manifests, or persist a chained audit log. `packages/gateway` does
+those things, but keeps its registries, replay cache and budgets in the memory of
+one process and has had no independent review. Do not treat any of them as a
 production authorization decision until spec §21 is closed and your own threat
 model, key custody and incident response are in place.
 
@@ -29,7 +31,7 @@ audit logging before any real authority is managed through it.
 Email **security@pascaal.com** with:
 
 - affected artifact: spec, `spec/test-vectors/`, `packages/hallmark-core`,
-  `packages/freeroam`, `packages/barricade`, `examples/provider-demo` (including
+  `packages/freeroam`, `packages/barricade`, `packages/gateway`, `examples/provider-demo` (including
   its local dashboard), or a Pascaal site,
 - version or commit hash,
 - reproduction steps or a minimal vector,

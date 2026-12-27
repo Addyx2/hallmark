@@ -1,0 +1,24 @@
+{
+  "name": "@pascaal/control-preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Working vendor and agent-operator interfaces on the Hallmark gateway, with sign-in and saved workspaces",
+  "scripts": {
+    "start": "node server.mjs --preview",
+    "test": "node --test test/control.test.mjs test/connect.test.mjs test/accounts.test.mjs test/security.test.mjs"
+  },
+  "dependencies": {
+    "@pascaal/barricade": "0.1.0",
+    "@pascaal/freeroam": "0.1.0",
+    "@pascaal/gateway": "0.1.0",
+    "@pascaal/hallmark": "0.1.0",
+    "@pascaal/seal": "0.1.0",
+    "@pascaal/webbotauth": "0.1.0",
+    "better-sqlite3": "^12.11.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "Apache-2.0"
+}

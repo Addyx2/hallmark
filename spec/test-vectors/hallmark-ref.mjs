@@ -400,6 +400,7 @@ export class HallmarkError extends Error {
       edge_unregistered: 403,
       profile_not_narrowed: 403,
       budget_inflated: 403,
+      budget_overlap: 403,
       budget_depth_exceeded: 403,
       key_revoked: 403,
       session_revoked: 403,
