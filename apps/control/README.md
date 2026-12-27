@@ -7,7 +7,7 @@ one of each. They are separate accounts, and neither can use the other's part of
 
 | Page | Use |
 | --- | --- |
-| Your front | Every place, whether it is open, barricaded or closed, and the latest visits. |
+| Overview | Every place, whether it is open, barricaded or closed, and the latest visits. |
 | Freeroam | Open places. Nobody is refused, and visitors that sign their requests are named. |
 | Barricades | Guarded places. A visitor needs a responsible person, permission and root approval. Payments and deletions always need a request signed by the agent itself. |
 | Known agents | Who has visited, and blocking. |

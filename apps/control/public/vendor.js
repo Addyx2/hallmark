@@ -11,11 +11,11 @@ const where = (p) => `<span class="mono muted">${esc(p.path)}</span>`;
 const views = {
   gate(d) {
     const front = (p) => `<li class="${p.mode}"><a href="#${p.mode === 'freeroam' ? 'freeroam' : 'barricades'}"><span class="name">${esc(p.name)}<small class="mono">${esc(p.path)}</small></span>
-      <span class="way" aria-hidden="true"></span>
-      <span class="state">${{ freeroam: 'Open to roam', barricade: 'Barricade up', closed: 'Closed' }[p.mode]}<small>${p.mode === 'freeroam' ? count(p.visits, 'visit') : `${p.admitted} admitted, ${p.refused} refused`}</small></span></a></li>`;
-    return `${head('Your front', 'Every place an agent can reach, and what stands in front of it.', d.requests.length ? '' : button('Send sample agents', 'samples', '', 'main'))}
+      <span class="state">${{ freeroam: 'Open', barricade: 'Barricade', closed: 'Closed' }[p.mode]}</span>
+      <span class="count">${p.mode === 'freeroam' ? count(p.visits, 'visit') : `${p.admitted} admitted, ${p.refused} refused`}</span></a></li>`;
+    return `${head('Overview', 'What agents can reach on your service, and who has been.', d.requests.length ? '' : button('Send sample agents', 'samples', '', 'main'))}
       <ul class="front">${d.places.map(front).join('')}</ul>
-      <section><header class="line-head"><h2>Latest at the gate</h2>${d.requests.length ? '<a href="#known">Known agents</a>' : ''}</header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(row).join('')}</ul>` : empty('No agent has come by yet. The sample agents behave like real ones, and one of them pays £42.')}</section>
+      <section><header class="line-head"><h2>Latest requests</h2>${d.requests.length ? '<a href="#known">Known agents</a>' : ''}</header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(row).join('')}</ul>` : empty('No agent has come by yet. The sample agents behave like real ones, and one of them pays £42.')}</section>
       ${d.requests.length ? chart(d.requests) : ''}`;
   },
   freeroam(d) {
@@ -40,15 +40,15 @@ const views = {
     const shown = seen.filter((r) => filter === 'all' || r.outcome === filter);
     const option = (id, text) => button(text, 'filter', `data-id="${id}" aria-pressed="${filter === id}"`, filter === id ? 'on' : '');
     return `${head('Barricades', 'To pass one, an agent must show who is responsible for it, that it has permission, and that its root agent signed this request.', button('Put up a barricade', 'add', 'data-to="barricade"', 'main'))}
-      <ul class="walls">${walled.map((p) => `<li class="wall ${p.mode}"><div class="bar" aria-hidden="true"></div><div class="body">
+      <ul class="list walls">${walled.map((p) => `<li class="item"><div>
         <p class="what">${esc(p.name)} ${where(p)}</p>
         <p class="small muted">${p.mode === 'closed' ? 'Closed. No agent gets through.' : `${esc(p.kind)}. ${p.admitted} admitted, ${p.refused} refused`}</p>
         <p class="small">${p.signed ? 'Agent must sign each request' : 'Pass only'}</p>
         ${p.spends ? `<p class="small">${p.limit === undefined ? 'No limit per payment' : `Up to ${money(p.limit)} per payment`}</p>` : ''}
-        <div class="row">${p.mode === 'closed' ? button('Reopen', 'mode', `data-id="${p.id}" data-to="barricade" aria-label="Reopen ${esc(p.name)}"`) : button('Close to agents', 'mode', `data-id="${p.id}" data-to="closed" aria-label="Close ${esc(p.name)} to agents"`, 'stop')}
+        </div><div class="side">${p.mode === 'closed' ? button('Reopen', 'mode', `data-id="${p.id}" data-to="barricade" aria-label="Reopen ${esc(p.name)}"`) : button('Close to agents', 'mode', `data-id="${p.id}" data-to="closed" aria-label="Close ${esc(p.name)} to agents"`, 'stop')}
         ${p.spends ? button('Change limit', 'limit', `data-id="${p.id}"`) : ''}
         ${p.responsible ? '' : button(p.signed ? 'Accept pass only' : 'Require signing', 'signed', `data-id="${p.id}" data-to="${!p.signed}" aria-label="${p.signed ? 'Accept pass only' : 'Require signing'} at ${esc(p.name)}"`)}
-        ${p.responsible ? '' : button('Take down', 'mode', `data-id="${p.id}" data-to="freeroam" aria-label="Take down the barricade at ${esc(p.name)}"`)}</div></div></li>`).join('')}</ul>
+        ${p.responsible ? '' : button('Take down', 'mode', `data-id="${p.id}" data-to="freeroam" aria-label="Take down the barricade at ${esc(p.name)}"`)}</div></li>`).join('')}</ul>
       <p class="small muted">Payments and deletions always keep a barricade and always need a signed request. Signing means a stolen pass is useless on its own.</p>
       <section><h2>At the barricades</h2>
       <div class="row" style="margin:12px 0 16px">${option('all', `All ${seen.length}`)}${option('admitted', `Admitted ${n('admitted')}`)}${option('refused', `Refused ${n('refused')}`)}</div>
@@ -146,5 +146,5 @@ async function onChange(e, draw) {
 
 export default {
   kind: 'vendor', source: '/api/vendor',
-  sections: { gate: 'Your front', freeroam: 'Freeroam', barricades: 'Barricades', known: 'Known agents', proof: 'Proof' }, views, actions, onChange,
+  sections: { gate: 'Overview', freeroam: 'Freeroam', barricades: 'Barricades', known: 'Known agents', proof: 'Proof' }, views, actions, onChange,
 };

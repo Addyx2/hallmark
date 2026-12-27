@@ -42,22 +42,15 @@ const PAGE = {
   vendor: { title: 'Vendor sign-in', about: 'Decide which agents reach your service, and what they have to show first.', ask: 'What is your service called?', say: 'It names your workspace. You can change it in Settings.', other: ['agentuser', 'Do you run agents?', 'Agent user sign-in'] },
   agentuser: { title: 'Agent user sign-in', about: 'Connect your agents, set what they may do, and see where they have been.', ask: 'Who answers for your agents?', say: 'Every agent you connect carries an Imprint that points back to you.', other: ['vendor', 'Do agents come to you?', 'Vendor sign-in'] },
 }[kind];
-/** A barricade for vendors, a route for agent users. Decoration, so it is hidden from screen readers. */
-const board = (y, id) => `<g><rect x="70" y="${y}" width="460" height="62" fill="#fff"/><g clip-path="url(#${id})">${Array.from({ length: 9 }, (_, i) => `<path d="M${40 + i * 62} ${y + 62}l62-62h31l-62 62z"/>`).join('')}</g><rect x="70" y="${y}" width="460" height="62" fill="none" stroke="#111110" stroke-width="5"/></g>`;
-const SCENE = {
-  vendor: `<svg viewBox="0 0 600 420" fill="#111110"><clipPath id="a"><path d="M70 90h460v62H70z"/></clipPath><clipPath id="b"><path d="M70 200h460v62H70z"/></clipPath>
-    <path d="M128 60h20v300h-20zM452 60h20v300h-20zM84 356h108v16H84zM408 356h108v16H408z"/>${board(90, 'a')}${board(200, 'b')}<path d="M0 372h600v4H0z"/></svg>`,
-  agentuser: `<svg viewBox="0 0 600 420" fill="none"><path d="M60 -20V96q0 34 34 34h214q34 0 34 34v52q0 34 34 34h72q34 0 34 34v156" stroke="#fff" stroke-width="7"/>
-    <g fill="#0562ef" stroke="#fff" stroke-width="6"><circle cx="60" cy="52" r="13"/><circle cx="186" cy="130" r="13"/><circle cx="342" cy="190" r="13"/></g><path d="M467 315h30v30h-30z" fill="#fff"/>
-    <g fill="#fff" font-size="21" font-family="Geist, sans-serif"><text x="90" y="59">Public pages</text><text x="186" y="102" text-anchor="middle">Documentation</text><text x="372" y="197">Search</text><text x="448" y="337" text-anchor="end">Customer records</text></g></svg>`,
-}[kind];
+/** The Pascaal icon, enlarged. Decoration, so it is hidden from screen readers. */
+const SCENE = '<svg viewBox="0 0 224 224"><path class="grid" d="M1 1h222v222H1zM45.4 1v222M89.8 1v222M134.2 1v222M178.6 1v222M1 45.4h222M1 89.8h222M1 134.2h222M1 178.6h222"/><path d="M89.8 1h44.4v44.4H89.8zM45.4 45.4h44.4v44.4H45.4zM134.2 89.8h44.4v44.4h-44.4zM1 134.2h44.4v44.4H1zM178.6 178.6H223V223h-44.4z"/></svg>';
 
 function signIn() {
   stop();
   document.title = `${PAGE.title} · Hallmark`;
   let sent; // { email, challenge, code? }
   const provider = (id, text) => (me.ways[id] ? `<a class="btn wide" href="${api}/auth/${id}?as=${kind}">${logo[id]}Continue with ${text}</a>`
-    : me.preview ? `<button type="button" class="btn wide" disabled title="Needs keys from ${text}">${logo[id]}Continue with ${text}</button>` : '');
+    : '');
   function draw(error = NOTES[location.hash] ?? '') {
     const providers = provider('google', 'Google') + provider('github', 'GitHub');
     app.innerHTML = `<div class="login"><header>${brand}</header><main class="sign">
@@ -69,7 +62,7 @@ function signIn() {
     : `<h1>${PAGE.title}</h1><p class="muted">${PAGE.about}</p>
         <form novalidate>${me.ways.email ? '<label class="field"><span>Email address</span><input name="email" type="email" autocomplete="email"></label>' : ''}
           <p class="error" role="alert">${esc(error)}</p>${me.ways.email ? '<button class="btn main wide">Email me a code</button>' : ''}</form>
-        ${providers ? `<div class="providers">${providers}</div>${me.preview && !(me.ways.google && me.ways.github) ? '<p class="small muted">Google and GitHub sign-in switch on once their keys are added.</p>' : ''}` : ''}
+        ${providers ? `<div class="providers">${providers}</div>` : ''}
         <p class="small muted">New here? The same steps make your account.</p>`}
       <p class="other">${PAGE.other[1]} <a href="${pageOf(PAGE.other[0])}">${PAGE.other[2]}</a></p>
       ${me.preview ? '<p class="small muted">This is a preview. It does not prove email addresses, so do not keep anything private in it.</p>' : ''}
