@@ -23,9 +23,9 @@ tag in `landing/index.html` says so.
 4. Add the custom domain `hallmark.pascaal.com` in **Settings → Domains**.
    At the registrar for `pascaal.com`, point `hallmark` to Vercel's CNAME
    (`cname.vercel-dns.com`) and wait for DNS to verify.
-5. Keep the production branch as `main`. There is deliberately **no
-   `vercel.json`** in this repo; Vercel's project settings are the source of
-   truth for the root directory and domain.
+5. Keep the production branch as `main`. Vercel's project settings are the source
+   of truth for the root directory and domain. `landing/vercel.json` is added only
+   when the accounts server below is up.
 
 ### Routine publish
 
@@ -65,6 +65,32 @@ deployment finishes.
 If `/agent/` 404s live, the Vercel **Root Directory** is probably set to the
 repository root instead of `landing`. If `/og.png` 404s, confirm the PNG was
 committed and pushed.
+
+## Accounts: `/vendor` and `/agentuser`
+
+These need one server that stays on and has a disk, so they do not run on Vercel.
+[`render.yaml`](render.yaml) describes it. Vercel forwards their addresses, so visitors
+only ever see `hallmark.pascaal.com`.
+
+1. Create the server from `render.yaml`. It asks for the email key and, if used, the
+   Google and GitHub keys. It will not start without a way to sign in.
+2. Check that `https://<server>/healthz` answers `{"ok":true}`.
+3. Add `landing/vercel.json` with the server's real address, on a branch, and try the
+   branch preview before merging. A merge to `main` is live.
+
+```json
+{
+  "rewrites": [
+    { "source": "/:page(vendor|agentuser|mcp)", "destination": "https://<server>/:page" },
+    { "source": "/:part(app|api|auth|v1|w)/:rest*", "destination": "https://<server>/:part/:rest*" }
+  ]
+}
+```
+
+Return addresses for sign-in: `https://hallmark.pascaal.com/auth/google/callback` and
+`https://hallmark.pascaal.com/auth/github/callback`.
+
+Back up the disk and `HALLMARK_SECRET` together. Keep to one instance.
 
 ## Local check before publishing
 

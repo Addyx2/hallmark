@@ -11,9 +11,9 @@ import { join } from 'node:path';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account TEXT NOT NULL REFERENCES accounts(id), PRIMARY KEY (provider, subject)) STRICT;
-CREATE TABLE IF NOT EXISTS codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('vendor', 'agentuser')), UNIQUE (email, kind)) STRICT;
+CREATE TABLE IF NOT EXISTS identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account TEXT NOT NULL REFERENCES accounts(id), PRIMARY KEY (provider, subject, account)) STRICT;
+CREATE TABLE IF NOT EXISTS codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, kind TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, account TEXT NOT NULL REFERENCES accounts(id), device TEXT NOT NULL, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE REFERENCES accounts(id), name TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS agent_keys (hash TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id)) STRICT;
@@ -22,6 +22,21 @@ CREATE TABLE IF NOT EXISTS log (workspace TEXT NOT NULL REFERENCES workspaces(id
 CREATE TRIGGER IF NOT EXISTS log_no_change BEFORE UPDATE ON log BEGIN SELECT RAISE(ABORT, 'the log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS log_no_delete BEFORE DELETE ON log BEGIN SELECT RAISE(ABORT, 'the log is append-only'); END;
 `;
+
+/** Files made before accounts had a type. Everyone in them ran agents, so that is what they become. */
+function addAccountTypes(db) {
+  const columns = db.pragma('table_info(accounts)');
+  if (!columns.length || columns.some((c) => c.name === 'kind')) return;
+  const table = (name) => SCHEMA.split('\n').find((l) => l.startsWith(`CREATE TABLE IF NOT EXISTS ${name} `));
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    db.exec('DROP TABLE codes');
+    for (const [name, extra] of [['accounts', ", 'agentuser'"], ['identities', '']]) {
+      db.exec(`${table(name).replace(` ${name} `, ` ${name}_new `)} INSERT INTO ${name}_new SELECT *${extra} FROM ${name}; DROP TABLE ${name}; ALTER TABLE ${name}_new RENAME TO ${name};`);
+    }
+    if (db.pragma('foreign_key_check').length) throw new Error('The saved accounts could not be updated.');
+  })();
+}
 const SECRET = new Set(['meta', 'agent']);
 
 function masterKey(dir, given) {
@@ -51,6 +66,7 @@ export function openStorage({ dir, secret, preview }) {
   chmodSync(file, 0o600);
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = FULL');
+  addAccountTypes(db);
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
   const mac = (text) => createHmac('sha256', macKey).update(text).digest('base64url');

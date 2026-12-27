@@ -1,29 +1,29 @@
 # Hallmark control
 
-Sign in, then switch between two areas on one working system. Each account has its own
-workspace: its own agents, vendor side, log and signing keys.
+Two kinds of account, each with its own sign-in, page and look. One email address can have
+one of each. They are separate accounts, and neither can use the other's part of the API.
 
-**I run agents**, for people who run agents of any kind:
+**Vendor**, at `/vendor`, for services that agents visit:
 
 | Page | Use |
 | --- | --- |
-| Overview | First steps, what is waiting, and requests a day. |
+| Your front | Every place, whether it is open, barricaded or closed, and the latest visits. |
+| Freeroam | Open places. Nobody is refused, and visitors that sign their requests are named. |
+| Barricades | Guarded places. A visitor needs a responsible person, permission and root approval. Payments and deletions always need a request signed by the agent itself. |
+| Known agents | Who has visited, and blocking. |
+| Proof | The log, evidence and seal checks, and dishonest-visitor tests. |
+
+**Agent user**, at `/agentuser`, for people who run agents of any kind:
+
+| Page | Use |
+| --- | --- |
+| Overview | First steps, what is waiting, and where each agent has been. |
 | Agents | Connect a root agent over MCP or the API, and add, pause or remove agents. Its Imprint names the responsible person and covers every sub-agent. |
 | Leash | Approvals and guardrails: what needs a person first, requests an hour, how many sub-agents. |
 | Grants | What each agent may do. Limits only ever narrow on the way down. |
 | Trackline | Everywhere an agent has been, matched to the vendor's log. |
 | Seals | Mark files agents made, and check a file's seal. |
 | API keys | One key for each root agent: create, replace, revoke, and see when it was last used. |
-
-**I receive agents**, for services that agents visit:
-
-| Page | Use |
-| --- | --- |
-| Overview | Visits, admissions and refusals. |
-| Freeroam | Open places. Nobody is refused, and visitors that sign their requests are named. |
-| Barricades | Guarded places. A visitor needs a responsible person, permission and root approval. Payments and deletions always need a request signed by the agent itself. |
-| Known agents | Who has visited, and blocking. |
-| Proof | The log, evidence and seal checks, and dishonest-visitor tests. |
 
 ```bash
 npm install && npm run start:control   # http://127.0.0.1:4330/
@@ -45,7 +45,9 @@ and at least one way to sign in.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in. Return address `/auth/github/callback`. |
 | `HALLMARK_SECRET` | Encrypts stored private keys. If unset, a `master.key` file is made in the data folder. |
 | `HALLMARK_DATA` | Where data is kept. Default `apps/control/data/live`. |
-| `PORT` | Default 4330. |
+| `PORT`, `HOST` | Default 4330 on `127.0.0.1`. Use `HOST=0.0.0.0` on a hosted server. |
+
+`/healthz` answers when the server is up. [DEPLOY.md](../../DEPLOY.md) covers `hallmark.pascaal.com`.
 
 Back up the data folder and the secret together: one is useless without the other.
 
@@ -77,7 +79,8 @@ interrupted and still counts as spent, because the vendor may have received it.
   sign-in MCP describes, which is not built.
 - The server can use agent private keys. Whoever runs it has to be trusted.
 - Google and GitHub sign-in have been tested only against stand-ins.
-- Agents in one workspace cannot visit the vendor side of another yet.
+- An agent user's agents cannot visit another account's vendor yet. They visit a sample
+  service, and a vendor sees sample agents and outside visitors.
 - One person per workspace. No team members or account deletion yet. One process only.
 - Sub-agents created outside Hallmark are invisible to it.
 - Places and the identity provider are samples. Place kinds are labels.

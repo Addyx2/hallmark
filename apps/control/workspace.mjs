@@ -723,6 +723,7 @@ export function createWorkspace({ base, person, store }) {
       need(typeof b.blocked === 'boolean', 'Choose block or allow.');
       agentOr404(id).blocked = b.blocked; publishStops(); return { ok: true };
     }],
+    ['POST', /^\/api\/vendor\/samples$/, () => addSamples(true)],
     ['POST', /^\/api\/vendor\/places$/, (_, b) => addPlace(b)],
     ['POST', /^\/api\/vendor\/places\/(\w+)$/, ([id], b) => changePlace(id, b)],
     ['POST', /^\/api\/vendor\/freeroam\/visitor$/, async (_, b) => requestView(await stranger(b.signed === true))],
@@ -966,8 +967,8 @@ export function createWorkspace({ base, person, store }) {
     } catch (e) { fail(res, e); }
   }
 
-  /** A small worked example, so an empty workspace has something to look at. */
-  async function addSamples() {
+  /** A small worked example, so an empty workspace has something to look at. A vendor has nobody to leave decisions for. */
+  async function addSamples(decideAll = false) {
     need(!running().length, 'Sample agents can only be added to an empty workspace.', 409);
     const root = addAgent({ name: 'Operations lead', caps: Object.keys(PLACES), limit: 500_00 });
     const scout = addAgent({ name: 'Research agent', caps: ['pages', 'docs', 'search', 'records'], parent: root.id });
@@ -987,8 +988,8 @@ export function createWorkspace({ base, person, store }) {
     await go(buyer, 'records');
     const note = Buffer.from('# Supplier summary\n\nWritten by the Research agent.\n');
     sealWork(scout, { name: 'supplier-summary.md', file: note.toString('base64') });
-    await addRequest({ agent: buyer.id, action: 'payments', amount: 42_00 });
-    await addRequest({ agent: root.id, action: 'delete' });
+    const pay = await addRequest({ agent: buyer.id, action: 'payments', amount: 42_00 });
+    if (decideAll) await decide(pay.id, true, 'root'); else await addRequest({ agent: root.id, action: 'delete' });
     return { ok: true };
   }
 

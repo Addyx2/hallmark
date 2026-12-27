@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import {
   $, dialog, esc, money, time, day, count, call, toast, tag, chain, asked, head, empty, button, openDialog, formDialog, pence, showRequest,
-  address, toBase64, fromBase64, filePicker, save, sealCheck, onSealCheck, chart, stats, recent,
+  address, toBase64, fromBase64, filePicker, save, sealCheck, onSealCheck, 
 } from './shared.js';
 
 let chosen = ''; // the agent whose Trackline is open, or all of them
@@ -12,6 +12,7 @@ const stopsOf = (d, id) => d.requests.filter((r) => r.agent === id && r.receipt)
 const tree = (d, parent) => d.agents.filter((a) => a.parent === parent).flatMap((a) => [a, ...tree(d, a.id)]);
 const mark = (r) => (r.outcome === 'observed' ? 'roam' : r.outcome);
 const LANE = 8;
+const legend = '<ul class="legend"><li class="roam"><i></i>Roamed</li><li class="admitted"><i></i>Passed a barricade</li><li class="refused"><i></i>Refused</li></ul>';
 
 function lanes(d) {
   return `<div class="lanes">${tree(d).map((a) => {
@@ -75,15 +76,13 @@ const activity = (r) => `<li><button type="button" class="item" data-do="open" d
 const views = {
   overview(d) {
     const w = waitingFor(d);
-    const seenLately = recent(d.requests);
     const top = roots(d);
-    const spent = seenLately.filter((r) => ['admitted', 'interrupted'].includes(r.outcome)).reduce((n, r) => n + r.amount, 0);
-    return `${head('Overview', 'Your agents, what they are asking for, and what they did.')}
+    const others = live(d).length - top.length;
+    return `${head('Overview', d.agents.length ? `${count(top.length, 'root agent')} and ${count(others, 'sub-agent')} answer to ${esc(d.person.name)}.` : 'Nothing is running yet.')}
       ${steps(d)}
-      ${d.agents.length ? `${stats([['Agents running', live(d).filter((a) => a.status === 'active').length, `${count(top.length, 'root agent')}`], ['Waiting for approval', w.length, w.length ? '<a href="#leash">Open the Leash</a>' : 'Nothing to decide'], ['Requests', seenLately.length, 'Last 14 days'], ['Spent', money(spent), 'Last 14 days']])}
-      ${w.length ? `<section class="card"><header><h2>Waiting for approval</h2>${w.length > 3 ? `<a class="small" href="#leash">See all ${w.length}</a>` : ''}</header><ul class="list">${w.slice(0, 3).map(waitingRow(d)).join('')}</ul></section>` : ''}
-      ${chart(d.requests)}
-      <section class="card"><header><h2>Latest</h2><a class="small" href="#trackline">Open the Trackline</a></header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(activity).join('')}</ul>` : empty('Nothing yet.')}</section>` : ''}`;
+      ${w.length ? `<section><header class="line-head"><h2>Waiting for approval</h2>${w.length > 3 ? `<a href="#leash">See all ${w.length}</a>` : ''}</header><ul class="list">${w.slice(0, 3).map(waitingRow(d)).join('')}</ul></section>` : ''}
+      ${d.agents.length ? `<section><header class="line-head"><h2>Where they have been</h2><a href="#trackline">Open the Trackline</a></header>${legend}${lanes(d)}</section>
+      <section><h2>Latest requests</h2>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(activity).join('')}</ul>` : empty('Nothing yet.')}</section>` : ''}`;
   },
   keys(d) {
     const list = roots(d);
@@ -143,7 +142,7 @@ const views = {
     const all = tree(d);
     return `${head('Trackline', 'Everywhere your agents have been. Each stop matches an entry in the vendor’s log.')}
       ${all.length ? `<div class="trackline"><div class="picker" role="group" aria-label="Choose an agent">${pick('all', 'All agents', 0, d.requests.filter((r) => r.receipt).length, !a)}${all.map((x) => pick(x.id, x.name, x.depth - 1, stopsOf(d, x.id).length, a === x)).join('')}</div>
-      <div><ul class="legend"><li class="roam"><i></i>Roamed</li><li class="admitted"><i></i>Passed a barricade</li><li class="refused"><i></i>Refused</li></ul>${a ? track(d, a) : lanes(d)}</div></div>` : empty('No agents yet. Connect one in Agents.')}`;
+      <div>${legend}${a ? track(d, a) : lanes(d)}</div></div>` : empty('No agents yet. Connect one in Agents.')}`;
   },
   seals(d) {
     return `${head('Seals', 'A seal is a signed mark left on a file an agent made. It names the agent and the responsible person, and shows if the file was changed.', live(d).some((a) => a.status === 'active') ? button('Seal a file', 'seal', '', 'main') : '')}
@@ -299,7 +298,7 @@ const actions = ({ data, draw, refresh }) => {
 };
 
 export default {
-  name: 'I run agents', about: 'Connect them, limit them, follow them', source: '/api/operator',
+  kind: 'agentuser', source: '/api/operator',
   sections: { overview: 'Overview', agents: 'Agents', leash: 'Leash', grants: 'Grants', trackline: 'Trackline', seals: 'Seals', keys: 'API keys' },
   views, actions, onChange: onSealCheck, badge: (id, d) => (id === 'leash' ? waitingFor(d).length : 0),
 };

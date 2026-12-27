@@ -1,4 +1,4 @@
-import { $, dialog, esc, money, time, count, call, toast, tag, chain, asked, head, empty, button, formDialog, pence, showRequest, sealCheck, onSealCheck, chart, stats, recent } from './shared.js';
+import { $, dialog, esc, money, time, count, call, toast, tag, chain, asked, head, empty, button, formDialog, pence, showRequest, sealCheck, onSealCheck, chart } from './shared.js';
 
 const proof = {}; // last answers on the Proof section
 let filter = 'all';
@@ -10,13 +10,13 @@ const where = (p) => `<span class="mono muted">${esc(p.path)}</span>`;
 
 const views = {
   gate(d) {
-    const lately = recent(d.requests);
-    const n = (o) => lately.filter((r) => r.outcome === o).length;
-    const by = (m) => d.places.filter((p) => p.mode === m).length;
-    return `${head('Overview', 'Who came to your service, and what your barricades did.')}
-      ${stats([['Visits', lately.length, 'Last 14 days'], ['Admitted', n('admitted'), 'Showed a full pass'], ['Refused', n('refused'), '<a href="#barricades">Open Barricades</a>'], ['Places', d.places.length, `${by('freeroam')} open, ${by('barricade')} with a barricade${by('closed') ? `, ${by('closed')} closed` : ''}`]])}
-      ${chart(d.requests)}
-      <section class="card"><header><h2>Latest</h2><a class="small" href="#freeroam">Open Freeroam</a></header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(row).join('')}</ul>` : empty('No agent has come by yet. To see how it works, send a dishonest visitor from Proof, or add sample agents.')}</section>`;
+    const front = (p) => `<li class="${p.mode}"><a href="#${p.mode === 'freeroam' ? 'freeroam' : 'barricades'}"><span class="name">${esc(p.name)}<small class="mono">${esc(p.path)}</small></span>
+      <span class="way" aria-hidden="true"></span>
+      <span class="state">${{ freeroam: 'Open to roam', barricade: 'Barricade up', closed: 'Closed' }[p.mode]}<small>${p.mode === 'freeroam' ? count(p.visits, 'visit') : `${p.admitted} admitted, ${p.refused} refused`}</small></span></a></li>`;
+    return `${head('Your front', 'Every place an agent can reach, and what stands in front of it.', d.requests.length ? '' : button('Send sample agents', 'samples', '', 'main'))}
+      <ul class="front">${d.places.map(front).join('')}</ul>
+      <section><header class="line-head"><h2>Latest at the gate</h2>${d.requests.length ? '<a href="#known">Known agents</a>' : ''}</header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(row).join('')}</ul>` : empty('No agent has come by yet. The sample agents behave like real ones, and one of them pays £42.')}</section>
+      ${d.requests.length ? chart(d.requests) : ''}`;
   },
   freeroam(d) {
     const open = d.places.filter((p) => p.mode === 'freeroam');
@@ -38,7 +38,7 @@ const views = {
     const seen = d.requests.filter((r) => r.mode !== 'freeroam');
     const n = (o) => seen.filter((r) => r.outcome === o).length;
     const shown = seen.filter((r) => filter === 'all' || r.outcome === filter);
-    const option = (id, text) => button(text, 'filter', `data-id="${id}" aria-pressed="${filter === id}"`, filter === id ? 'main' : '');
+    const option = (id, text) => button(text, 'filter', `data-id="${id}" aria-pressed="${filter === id}"`, filter === id ? 'on' : '');
     return `${head('Barricades', 'To pass one, an agent must show who is responsible for it, that it has permission, and that its root agent signed this request.', button('Put up a barricade', 'add', 'data-to="barricade"', 'main'))}
       <ul class="walls">${walled.map((p) => `<li class="wall ${p.mode}"><div class="bar" aria-hidden="true"></div><div class="body">
         <p class="what">${esc(p.name)} ${where(p)}</p>
@@ -82,6 +82,7 @@ const views = {
 };
 
 const actions = ({ data, draw, refresh }) => ({
+  samples: async () => { await call('/api/vendor/samples', {}); await refresh(); toast('Three sample agents came by.'); },
   open: ({ id }) => { const r = data().requests.find((x) => x.id === id); showRequest(r, r.person); },
   filter: ({ id }) => { filter = id; draw(); },
   mode: async ({ id, to }) => {
@@ -144,6 +145,6 @@ async function onChange(e, draw) {
 }
 
 export default {
-  name: 'I receive agents', about: 'Let them roam, or put up barricades', source: '/api/vendor',
-  sections: { gate: 'Overview', freeroam: 'Freeroam', barricades: 'Barricades', known: 'Known agents', proof: 'Proof' }, views, actions, onChange,
+  kind: 'vendor', source: '/api/vendor',
+  sections: { gate: 'Your front', freeroam: 'Freeroam', barricades: 'Barricades', known: 'Known agents', proof: 'Proof' }, views, actions, onChange,
 };

@@ -3,18 +3,21 @@
 //   node server.mjs --preview    codes appear on screen, for trying it out
 //   node server.mjs              needs HALLMARK_URL and a real way to sign in
 //
-// It listens on localhost. Put it behind HTTPS to use it from anywhere else.
+// It listens on localhost. Set HOST=0.0.0.0 in a container, with HTTPS in front.
 
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DIRECTORY_PATH } from '@pascaal/webbotauth';
 import { openStorage } from './storage.mjs';
-import { createAccounts, resend } from './accounts.mjs';
+import { createAccounts, resend, KINDS } from './accounts.mjs';
 import { createWorkspace, Problem, need, json, fail, readBody, keyHash, bearer } from './workspace.mjs';
 
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', webp: 'image/webp' };
-const FILES = ['index.html', 'app.js', 'agents.js', 'vendor.js', 'shared.js', 'icons.js', 'styles.css', 'login.webp'];
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' };
+// Under /app/, because the pages share an address with the Hallmark site.
+const FILES = ['app.js', 'agents.js', 'vendor.js', 'shared.js', 'icons.js', 'styles.css', 'start.css', 'icon.svg'];
+// A vendor and an agent user each reach their own side of the API and nothing of the other.
+const SIDE = { vendor: '/api/vendor', agentuser: '/api/operator' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const VISITS = 600; // requests a minute to one workspace's service
 
@@ -37,7 +40,8 @@ export function createServer({ port = 4330, host = '127.0.0.1', dir, secret, pre
     if (!open.has(id)) {
       const owner = accounts.workspace(id);
       need(owner, 'Not found.', 404);
-      const person = { id: owner.id, name: owner.name || owner.email };
+      // A vendor runs no agents. The sample ones that visit it belong to a made-up person.
+      const person = owner.kind === 'vendor' ? { id: 'person_sample', name: 'Sample owner' } : { id: owner.id, name: owner.name || owner.email };
       try { open.set(id, { person, visits: { at: 0, n: 0 }, ...createWorkspace({ base: `${base}/w/${id}`, person, store: storage.workspaceStore(id) }) }); } catch (e) {
         process.stderr.write(`workspace ${id}: ${e.stack}\n`);
         throw new Problem(500, 'This workspace’s records were changed outside Hallmark, so it was not opened.');
@@ -53,17 +57,27 @@ export function createServer({ port = 4330, host = '127.0.0.1', dir, secret, pre
   const agentOriginOk = (req) => req.headers.origin === undefined || [base, base.replace('127.0.0.1', 'localhost'), url?.origin].includes(req.headers.origin);
 
   // An embedded preview may not get cookies, so there the page may hold the session itself.
-  const signedIn = (req) => accounts.session((preview && req.headers['x-hallmark-session']) || cookie(req, 'hallmark'));
-  const view = (s) => ({ preview, ways: accounts.ways, ...(s ? { account: { id: s.account.id, name: s.account.name, email: s.account.email }, workspace: s.account.workspace } : {}) });
+  // Each type of account has its own cookie, so one browser can hold both.
+  function signedIn(req) {
+    const area = req.headers['x-hallmark-area'];
+    const kinds = area === undefined ? KINDS : KINDS.filter((k) => k === area);
+    const held = preview && req.headers['x-hallmark-session'];
+    for (const kind of kinds) {
+      const s = accounts.session(held || cookie(req, `hallmark_${kind}`));
+      if (s?.account.kind === kind) return s;
+    }
+    return undefined;
+  }
+  const view = (s) => ({ preview, ways: accounts.ways, ...(s ? { account: { id: s.account.id, name: s.account.name, email: s.account.email, kind: s.account.kind }, workspace: s.account.workspace } : {}) });
   function welcome(res, token) {
-    setCookie(res, 'hallmark', token, 30 * 86400);
+    setCookie(res, `hallmark_${accounts.session(token).account.kind}`, token, 30 * 86400);
     return preview ? { token } : {};
   }
 
   async function api(req, res, path) {
     if (req.method === 'POST') {
       need(req.headers['x-hallmark'] === '1' && originOk(req), 'This page is not allowed to do that.', 403);
-      if (path === '/api/session/code') return json(res, 200, await accounts.sendCode((await readBody(req)).email));
+      if (path === '/api/session/code') return json(res, 200, await accounts.sendCode(await readBody(req)));
       if (path === '/api/session') return json(res, 200, welcome(res, accounts.signIn(await readBody(req), req.headers['user-agent'])));
     }
     const s = signedIn(req);
@@ -74,15 +88,17 @@ export function createServer({ port = 4330, host = '127.0.0.1', dir, secret, pre
       const body = await readBody(req);
       if (path === '/api/account') {
         const account = accounts.rename(s, body);
-        workspace(account.workspace.id).person.name = account.name;
+        if (account.kind === 'agentuser') workspace(account.workspace.id).person.name = account.name;
         return json(res, 200, view({ account }));
       }
-      if (path === '/api/account/sign-out') { accounts.signOut(s); setCookie(res, 'hallmark', '', 0); return json(res, 200, { ok: true }); }
+      if (path === '/api/account/sign-out') { accounts.signOut(s); setCookie(res, `hallmark_${s.account.kind}`, '', 0); return json(res, 200, { ok: true }); }
       if (path === '/api/account/sessions/end-others') return json(res, 200, { ended: accounts.endOthers(s) });
       const one = /^\/api\/account\/sessions\/(\w+)\/end$/.exec(path);
       if (one) { accounts.endSession(s, one[1]); return json(res, 200, { ok: true }); }
       return json(res, 404, { error: 'Not found.' });
     }
+    const other = KINDS.find((k) => k !== s.account.kind);
+    need(path !== SIDE[other] && !path.startsWith(`${SIDE[other]}/`), `That needs ${other === 'vendor' ? 'a vendor' : 'an agent user'} account.`, 403);
     return workspace(s.account.workspace.id).handle(req, res);
   }
 
@@ -92,17 +108,20 @@ export function createServer({ port = 4330, host = '127.0.0.1', dir, secret, pre
     need(name && req.method === 'GET' && url, 'Not found.', 404);
     const go = (to) => { res.statusCode = 302; res.setHeader('Location', to); res.setHeader('Cache-Control', 'no-store'); res.end(); };
     if (!callback) {
-      const { url: to, state } = accounts.begin(name);
-      setCookie(res, 'hallmark_state', state, 600);
+      const kind = new URL(req.url, 'http://x').searchParams.get('as');
+      const { url: to, state } = accounts.begin(name, kind);
+      setCookie(res, 'hallmark_state', `${state}.${kind}`, 600);
       return go(to);
     }
+    const [mine, asked] = (cookie(req, 'hallmark_state') ?? '').split('.');
+    const home = `/${KINDS.includes(asked) ? asked : 'agentuser'}`; // only where to go back to
     const q = new URL(req.url, 'http://x').searchParams;
     setCookie(res, 'hallmark_state', '', 0);
-    try { welcome(res, await accounts.finish(name, { code: q.get('code'), state: q.get('state'), cookie: cookie(req, 'hallmark_state') }, req.headers['user-agent'])); } catch (e) {
+    try { welcome(res, await accounts.finish(name, { code: q.get('code'), state: q.get('state'), cookie: mine }, req.headers['user-agent'])); } catch (e) {
       if (!(e instanceof Problem)) throw e;
-      return go(e.status === 403 ? '/#no-verified-email' : '/#sign-in-failed');
+      return go(e.status === 403 ? `${home}#no-verified-email` : `${home}#sign-in-failed`);
     }
-    return go('/');
+    return go(home);
   }
 
   async function answer(req, res) {
@@ -129,9 +148,12 @@ export function createServer({ port = 4330, host = '127.0.0.1', dir, secret, pre
       req.url = visit[2];
       return ws.handle(req, res);
     }
-    const file = path === '/' ? 'index.html' : path.slice(1);
-    need(req.method === 'GET' && FILES.includes(file), 'Not found.', 404);
-    const body = await readFile(new URL(`public/${file}`, import.meta.url));
+    if (path === '/healthz') return json(res, 200, { ok: true });
+    const area = KINDS.find((k) => path === `/${k}` || path === `/${k}/`);
+    const file = path === '/' ? 'start.html' : area ? 'index.html' : path.replace(/^\/app\//, '');
+    need(['GET', 'HEAD'].includes(req.method) && (path === '/' || area || (path.startsWith('/app/') && FILES.includes(file))), 'Not found.', 404);
+    let body = await readFile(new URL(`public/${file}`, import.meta.url));
+    if (area) body = body.toString('utf8').replace('name="hallmark-area" content=""', `name="hallmark-area" content="${area}"`);
     res.setHeader('Content-Type', TYPES[file.split('.')[1]]);
     res.setHeader('Content-Security-Policy', CSP);
     res.setHeader('Cache-Control', 'no-cache');
@@ -155,7 +177,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const pick = (name) => (env[`${name}_CLIENT_ID`] && env[`${name}_CLIENT_SECRET`] ? { id: env[`${name}_CLIENT_ID`], secret: env[`${name}_CLIENT_SECRET`] } : undefined);
   try {
     const port = await createServer({
-      port: Number(env.PORT ?? 4330), preview, publicUrl: env.HALLMARK_URL, secret: env.HALLMARK_SECRET,
+      port: Number(env.PORT ?? 4330), host: env.HOST, preview, publicUrl: env.HALLMARK_URL, secret: env.HALLMARK_SECRET,
       dir: env.HALLMARK_DATA ?? fileURLToPath(new URL(preview ? 'data/preview' : 'data/live', import.meta.url)),
       sendMail: env.RESEND_API_KEY && env.HALLMARK_EMAIL_FROM ? resend({ key: env.RESEND_API_KEY, from: env.HALLMARK_EMAIL_FROM }) : undefined,
       providers: { google: pick('GOOGLE'), github: pick('GITHUB') },

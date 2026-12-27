@@ -43,7 +43,7 @@ test('live mode emails the code and never shows it', async (t) => {
   assert.equal(token, undefined, 'only the cookie holds the session');
   const session = res.headers.get('set-cookie').split(';')[0].split('=')[1];
   assert.equal((await h.get('/api/account', { 'x-hallmark-session': session })).status, 401);
-  assert.equal((await h.get('/api/account', { cookie: `hallmark=${session}` })).status, 200);
+  assert.equal((await h.get('/api/account', { cookie: `hallmark_agentuser=${session}` })).status, 200);
   assert.equal((await h.post('/api/session/code', { email: 'a@b.co' }, { origin: 'https://evil.example' })).status, 403);
   await h.stop();
   assert.throws(() => createServer({ dir: h.dir, preview: true }), /live mode/, 'live data never opens in preview mode');
@@ -101,30 +101,36 @@ test('Google and GitHub sign in with a verified email only, back in the same bro
     return new Response(JSON.stringify(body));
   };
   const h = await hallmark(t, { preview: false, publicUrl: 'https://hallmark.example', fetch: fake, providers: { google: { id: 'gid', secret: 'gs' }, github: { id: 'hid', secret: 'hs' } } });
-  const begin = async (name) => {
-    const r = await fetch(`${h.base}/auth/${name}`, { redirect: 'manual' });
+  const begin = async (name, kind = 'agentuser') => {
+    const r = await fetch(`${h.base}/auth/${name}?as=${kind}`, { redirect: 'manual' });
     return { to: new URL(r.headers.get('location')), cookie: r.headers.get('set-cookie').split(';')[0] };
   };
   const finish = async (name, state, cookie) => {
     const r = await fetch(`${h.base}/auth/${name}/callback?code=c&state=${state}`, { redirect: 'manual', headers: { cookie } });
-    return { to: r.headers.get('location'), cookie: r.headers.getSetCookie().find((c) => c.startsWith('hallmark='))?.split(';')[0] };
+    return { to: r.headers.get('location'), cookie: r.headers.getSetCookie().find((c) => /^hallmark_(vendor|agentuser)=/.test(c))?.split(';')[0] };
   };
   const g = await begin('google');
   const state = g.to.searchParams.get('state');
   assert.deepEqual([g.to.host, g.to.searchParams.get('code_challenge_method'), g.to.searchParams.get('redirect_uri')], ['accounts.google.com', 'S256', 'https://hallmark.example/auth/google/callback']);
-  assert.equal((await finish('google', state, 'hallmark_state=x')).to, '/#sign-in-failed', 'another browser cannot finish it');
+  assert.equal((await finish('google', state, 'hallmark_state=x')).to, '/agentuser#sign-in-failed', 'another browser cannot finish it');
   const inn = await finish('google', state, g.cookie);
-  assert.equal(inn.to, '/');
+  assert.equal(inn.to, '/agentuser');
   assert.equal((await finish('google', state, g.cookie)).cookie, undefined, 'it finishes once');
   const me = await h.get('/api/session', { cookie: inn.cookie });
   const gh = await begin('github');
   const again = await finish('github', gh.to.searchParams.get('state'), gh.cookie);
   assert.equal((await h.get('/api/session', { cookie: again.cookie })).account.id, me.account.id, 'the same verified email is the same account');
   assert.ok(asked.some(([, i]) => i.body?.get?.('code_verifier')?.length === 43));
+  const v = await begin('google', 'vendor');
+  const vendor = await finish('google', v.to.searchParams.get('state'), v.cookie);
+  assert.equal(vendor.to, '/vendor');
+  const side = (await h.get('/api/session', { cookie: vendor.cookie })).account;
+  assert.deepEqual([side.kind, side.email, side.id === me.account.id], ['vendor', 'ada@example.com', false], 'the vendor account is a separate one');
+  assert.equal((await fetch(`${h.base}/auth/google?as=admin`, { redirect: 'manual' })).status, 400);
   emails = [{ email: 'eve@example.com', primary: true, verified: false }];
   const e = await begin('github');
   const bad = await finish('github', e.to.searchParams.get('state'), e.cookie);
-  assert.equal(bad.to, '/#no-verified-email');
+  assert.equal(bad.to, '/agentuser#no-verified-email');
   assert.equal(bad.cookie, undefined);
 });
 
@@ -216,4 +222,44 @@ test('a connection key can expire or be revoked', async (t) => {
   await me.post(`/api/operator/agents/${id}/key/revoke`);
   assert.equal((await h.get('/v1/me', auth)).error, 'This connection key is not valid.');
   assert.equal((await me.post(`/api/operator/agents/${id}/key`, { days: 7 })).status, 400);
+});
+
+test('a vendor and an agent user are separate accounts, each with its own page and side of the API', async (t) => {
+  const h = await hallmark(t);
+  const user = await h.signIn('ada@example.com', 'Ada');
+  const vendor = await h.signIn('ada@example.com', '', 'vendor');
+  assert.notEqual(user.me.account.id, vendor.me.account.id);
+  assert.deepEqual([user.me.account.kind, vendor.me.account.kind], ['agentuser', 'vendor']);
+  const both = `${user.cookie}; ${vendor.cookie}`;
+  for (const [area, mine, other] of [['agentuser', 'operator', 'vendor'], ['vendor', 'vendor', 'operator']]) {
+    const as = { cookie: both, 'x-hallmark-area': area };
+    assert.equal((await h.get('/api/session', as)).account.kind, area);
+    assert.equal((await h.get(`/api/${mine}`, as)).status, 200);
+    assert.equal((await h.get(`/api/${other}`, as)).status, 403);
+    assert.equal((await h.post(`/api/${other}/samples`, {}, as)).status, 403);
+    assert.match(await (await fetch(`${h.base}/${area}`)).text(), new RegExp(`name="hallmark-area" content="${area}"`));
+  }
+  assert.equal((await h.get('/api/vendor', { cookie: user.cookie, 'x-hallmark-area': 'vendor' })).status, 401);
+  assert.equal((await h.get('/api/vendor', { cookie: `hallmark_vendor=${user.cookie.split('=')[1]}` })).status, 401, 'one cookie cannot stand in for the other');
+  assert.equal((await h.post('/api/session/code', { email: 'a@b.co', kind: 'admin' })).status, 400);
+  const as = { cookie: vendor.cookie };
+  await h.post('/api/vendor/samples', {}, as);
+  const s = await h.get('/api/vendor', as);
+  assert.ok(s.agents.length === 3 && s.agents.every((a) => a.person === 'person_sample'), 'the vendor does not answer for its visitors');
+});
+
+test('accounts saved before there were types become agent users and keep everything', async (t) => {
+  const h = await hallmark(t);
+  const me = await h.signIn();
+  await me.post('/api/operator/samples');
+  await h.stop();
+  const db = new Database(join(h.dir, 'hallmark.db'));
+  db.pragma('foreign_keys = OFF');
+  db.exec(`CREATE TABLE a (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT; INSERT INTO a SELECT id, email, name, created_at FROM accounts; DROP TABLE accounts; ALTER TABLE a RENAME TO accounts; ALTER TABLE codes DROP COLUMN kind;`);
+  db.close();
+  await h.again();
+  const now = await me.asIs('/api/session');
+  assert.deepEqual([now.account.id, now.account.kind], [me.me.account.id, 'agentuser']);
+  assert.equal((await me.get('/api/operator')).agents.length, 3);
+  assert.equal((await h.signIn('ada@example.com', '', 'vendor')).me.account.kind, 'vendor');
 });

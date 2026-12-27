@@ -7,6 +7,9 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { Problem, need } from './workspace.mjs';
 
 const CODE = { seconds: 600, tries: 5, perEmail: 5, overall: 300, window: 900 };
+/** A vendor receives agents. An agent user runs them. One email address may have one account of each. */
+export const KINDS = ['vendor', 'agentuser'];
+const kindOf = (v) => { need(KINDS.includes(v), 'Choose a vendor or agent user account.'); return v; };
 const SESSION_SEC = 30 * 86400;
 const now = () => Math.floor(Date.now() / 1000);
 const hash = (v) => createHash('sha256').update(v).digest('base64url');
@@ -64,15 +67,15 @@ export function createAccounts({ db, mac, preview, sendMail, providers = {}, pub
   const run = (sql, ...a) => db.prepare(sql).run(...a);
   const waiting = new Map(); // provider sign-ins on their way back, by hashed state
 
-  const accountOf = (id) => ({ ...get('SELECT id, email, name FROM accounts WHERE id = ?', id), workspace: get('SELECT id, name FROM workspaces WHERE account = ?', id) });
+  const accountOf = (id) => ({ ...get('SELECT id, email, name, kind FROM accounts WHERE id = ?', id), workspace: get('SELECT id, name FROM workspaces WHERE account = ?', id) });
 
-  function createAccount(email, name = '') {
+  function createAccount(email, kind, name = '') {
     const id = newId('person');
-    run('INSERT INTO accounts VALUES (?, ?, ?, ?)', id, email, name.replace(/[\0-\x1f]/g, '').trim().slice(0, 60), now());
-    run('INSERT INTO workspaces VALUES (?, ?, ?, ?)', newId('ws'), id, 'My workspace', now());
+    run('INSERT INTO accounts VALUES (?, ?, ?, ?, ?)', id, email, name.replace(/[\0-\x1f]/g, '').trim().slice(0, 60), now(), kind);
+    run('INSERT INTO workspaces VALUES (?, ?, ?, ?)', newId('ws'), id, kind === 'vendor' ? 'My service' : 'My agents', now());
     return id;
   }
-  const byEmail = (email) => get('SELECT id FROM accounts WHERE email = ?', email)?.id;
+  const byEmail = (email, kind) => get('SELECT id FROM accounts WHERE email = ? AND kind = ?', email, kind)?.id;
 
   function startSession(account, ua) {
     const secret = token();
@@ -81,7 +84,8 @@ export function createAccounts({ db, mac, preview, sendMail, providers = {}, pub
     return secret;
   }
 
-  async function sendCode(given) {
+  async function sendCode({ email: given, kind }) {
+    kindOf(kind);
     need(sendMail || preview, 'Email sign-in is not set up here.', 503);
     const email = cleanEmail(given);
     const since = now() - CODE.window;
@@ -90,7 +94,7 @@ export function createAccounts({ db, mac, preview, sendMail, providers = {}, pub
     const id = newId('code');
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     // Tied to this one sign-in, so a code cannot be used from somewhere else.
-    run('INSERT INTO codes VALUES (?, ?, ?, 0, ?, ?)', id, email, mac(`${id}|${code}`), now(), now() + CODE.seconds);
+    run('INSERT INTO codes VALUES (?, ?, ?, 0, ?, ?, ?)', id, email, mac(`${id}|${code}`), now(), now() + CODE.seconds, kind);
     if (!sendMail) return { challenge: id, code };
     try { await sendMail({ to: email, code }); } catch (e) {
       process.stderr.write(`email: ${e.message}\n`);
@@ -105,7 +109,7 @@ export function createAccounts({ db, mac, preview, sendMail, providers = {}, pub
     if (!c) return undefined;
     if (typeof code !== 'string' || !/^\d{6}$/.test(code) || !same(mac(`${challenge}|${code}`), c.hash)) { run('UPDATE codes SET tries = tries + 1 WHERE id = ?', challenge); return undefined; }
     run('UPDATE codes SET expires_at = 0 WHERE id = ?', challenge); // kept until the window ends, so limits still count it
-    return byEmail(c.email) ?? createAccount(c.email);
+    return byEmail(c.email, c.kind) ?? createAccount(c.email, c.kind);
   });
   function signIn({ challenge, code }, ua) {
     const account = useCode(challenge, code);
@@ -116,14 +120,15 @@ export function createAccounts({ db, mac, preview, sendMail, providers = {}, pub
   // ---- Google and GitHub ----
 
   const back = (name) => `${publicUrl}/auth/${name}/callback`;
-  function begin(name) {
+  function begin(name, kind) {
+    kindOf(kind);
     const p = PROVIDERS[name];
     need(p && providers[name], 'That way to sign in is not set up here.', 404);
     const state = token();
     const verifier = token();
     for (const [k, w] of waiting) if (w.until <= now()) waiting.delete(k);
     need(waiting.size < 5000, 'Too many sign-ins at once. Try again shortly.', 429);
-    waiting.set(hash(state), { name, verifier, until: now() + 600 });
+    waiting.set(hash(state), { name, kind, verifier, until: now() + 600 });
     const url = new URL(p.authorize);
     url.search = new URLSearchParams({
       client_id: providers[name].id, redirect_uri: back(name), response_type: 'code', scope: p.scope, state,
@@ -156,9 +161,9 @@ export function createAccounts({ db, mac, preview, sendMail, providers = {}, pub
     need(who.email, 'That account has no verified email address, so it cannot be used to sign in.', 403);
     const email = cleanEmail(who.email);
     const account = db.transaction(() => {
-      const known = get('SELECT account FROM identities WHERE provider = ? AND subject = ?', name, String(who.subject))?.account;
+      const known = get('SELECT account FROM identities JOIN accounts ON accounts.id = account WHERE provider = ? AND subject = ? AND kind = ?', name, String(who.subject), w.kind)?.account;
       if (known) return known;
-      const id = byEmail(email) ?? createAccount(email, String(who.name ?? ''));
+      const id = byEmail(email, w.kind) ?? createAccount(email, w.kind, String(who.name ?? ''));
       run('INSERT INTO identities VALUES (?, ?, ?)', name, String(who.subject), id);
       return id;
     })();

@@ -2,7 +2,10 @@
 
 export const $ = (s, el = document) => el.querySelector(s);
 export const dialog = $('#dialog');
-const api = document.querySelector('meta[name="hallmark-api"]').content;
+const meta = (name) => document.querySelector(`meta[name="hallmark-${name}"]`).content;
+export const api = meta('api');
+export const area = meta('area'); // which page this is: vendor or agentuser
+export const pageOf = (kind) => meta('pages') + kind;
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const money = (p) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(p / 100);
@@ -23,7 +26,7 @@ export const useSession = (o) => Object.assign(session, o);
 
 export async function call(path, body) {
   let res;
-  const own = session.token ? { 'x-hallmark-session': session.token } : {};
+  const own = { 'x-hallmark-area': area, ...(session.token ? { 'x-hallmark-session': session.token } : {}) };
   try {
     res = await fetch(api + path, body === undefined ? { headers: own } : {
       method: 'POST', headers: { ...own, 'content-type': 'application/json', 'x-hallmark': '1' }, body: JSON.stringify(body),
@@ -165,8 +168,7 @@ export function chart(requests) {
   const total = (d) => d.n.reduce((a, b) => a + b, 0);
   const top = Math.max(4, ...days.map(total));
   const say = (d) => `${day(d.from)}: ${kinds.map(([, t], i) => `${d.n[i]} ${t.toLowerCase()}`).join(', ')}`;
-  return `<section class="card"><header><h2>Requests a day</h2><ul class="legend">${kinds.map(([k, t]) => `<li><i class="${k}"></i>${t}</li>`).join('')}</ul></header>
-    <div class="chart" role="img" aria-label="Requests a day for the last ${DAYS} days. ${esc(days.filter(total).map(say).join('. ') || 'None yet.')}"><span class="top">${top}</span>
+  return `<section class="card"><header><h2>Visits a day</h2><ul class="legend">${kinds.map(([k, t]) => `<li><i class="${k}"></i>${t}</li>`).join('')}</ul></header>
+    <div class="chart" role="img" aria-label="Visits a day for the last ${DAYS} days. ${esc(days.filter(total).map(say).join('. ') || 'None yet.')}"><span class="peak">${top}</span>
     ${days.map((d, i) => `<div class="day" title="${esc(say(d))}"><div class="bars">${d.n.map((n, k) => (n ? `<i class="${kinds[k][0]}" style="height:${(n / top) * 100}%"></i>` : '')).join('')}</div><small>${i % 3 === 1 ? esc(day(d.from)) : ''}</small></div>`).join('')}</div></section>`;
 }
-export const stats = (list) => `<dl class="stats">${list.map(([t, v, note]) => `<div><dt>${t}</dt><dd>${v}</dd>${note ? `<p class="small muted">${note}</p>` : ''}</div>`).join('')}</dl>`;

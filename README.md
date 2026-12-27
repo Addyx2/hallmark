@@ -44,7 +44,7 @@ inherit the same lineage rather than invent a second identity system.
 | [`packages/webbotauth/`](packages/webbotauth/) | Signed web requests, following the Web Bot Auth draft (`@pascaal/webbotauth`, draft, unpublished) |
 | [`packages/seal/`](packages/seal/) | Seals: signed marks on files agents made (`@pascaal/seal`, draft, unpublished) |
 | [`examples/provider-demo/`](examples/provider-demo/) | Runnable Freeroam → Barricade demo with a local control-room dashboard |
-| [`apps/control/`](apps/control/) | Working console with sign-in and saved data, for vendors (Freeroam, Barricades) and agent operators (Agents, Leash, Grants, Trackline, Seals, API keys), with MCP and API connections |
+| [`apps/control/`](apps/control/) | Vendor accounts at `/vendor` (Freeroam, Barricades) and agent user accounts at `/agentuser` (Agents, Leash, Grants, Trackline, Seals, API keys), with MCP and API connections |
 | [`apps/console/`](apps/console/) | A developer console with organizations, roles, projects, scoped keys, agents, grants, traffic, receipts, usage and agent-readable docs — UI preview with mocked data |
 | [`docs/product-architecture.md`](docs/product-architecture.md) | Target architecture for the hosted Pascaal Console |
 | [`docs/quickstart.md`](docs/quickstart.md) | Provider setup, framework snippets and verification scope |
