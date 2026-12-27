@@ -1,6 +1,7 @@
+import { icon } from './icons.js';
 import {
-  $, dialog, esc, money, time, count, call, toast, tag, chain, asked, head, empty, button, openDialog, formDialog, pence, showRequest, run,
-  address, toBase64, fromBase64, filePicker, save, sealCheck, onSealCheck,
+  $, dialog, esc, money, time, day, count, call, toast, tag, chain, asked, head, empty, button, openDialog, formDialog, pence, showRequest,
+  address, toBase64, fromBase64, filePicker, save, sealCheck, onSealCheck, chart, stats, recent,
 } from './shared.js';
 
 let chosen = ''; // the agent whose Trackline is open, or all of them
@@ -42,6 +43,9 @@ const roots = (d) => live(d).filter((a) => !a.parent);
 const childrenOf = (d, id) => live(d).filter((a) => a.parent === id);
 const under = (d, id) => childrenOf(d, id).flatMap((a) => [a, ...under(d, a.id)]);
 const rootOf = (d, a) => (a.parent ? rootOf(d, d.agents.find((x) => x.id === a.parent)) : a);
+const waitingFor = (d) => d.requests.filter((r) => r.outcome === 'waiting');
+const waitingRow = (d) => (r) => `<li class="item"><div><p class="what">${asked(r)}</p>${chain(d.person.name, r)}<p class="small muted">${r.waitsOn === 'root' ? `${esc(r.chain[0].name)} decides${r.then ? ', then you' : ''}` : 'You decide'}, asked at ${time(r.at)}</p></div>
+  <div class="side">${button('Decline', 'decide', `data-id="${r.id}" data-to="false"`)}${button(r.waitsOn === 'root' ? 'Approve for root agent' : 'Approve and send', 'decide', `data-id="${r.id}" data-to="true"`, 'main')}</div></li>`;
 const attrs = (a, verb) => `data-id="${a.id}" aria-label="${verb} ${esc(a.name)}"`;
 const ago = (s) => { const m = Math.floor((Date.now() / 1000 - s) / 60); return m < 1 ? 'just now' : m < 60 ? `${count(m, 'minute')} ago` : `at ${time(s)}`; };
 const seen = (c) => {
@@ -51,7 +55,45 @@ const seen = (c) => {
   return `<span class="tag good">Connected</span><span>${c.client ? `${esc(c.client)}, ` : ''}last heard from ${ago(c.seenAt)}</span>`;
 };
 
+const keyState = (c) => (!c.key ? '<span class="tag">No key</span>' : c.expiresAt && c.expiresAt * 1000 <= Date.now() ? '<span class="tag bad">Expired</span>' : c.seenAt ? '<span class="tag good">In use</span>' : '<span class="tag wait">Not used yet</span>');
+
+/** What to do first. It goes away once everything is done. */
+function steps(d) {
+  const first = roots(d)[0];
+  const list = [
+    ['Connect a root agent', 'Its Imprint names you as the person responsible, and covers every sub-agent below it.', !!first, `${button('Connect an agent', 'connect', '', 'main')} ${d.agents.length ? '' : button('Add sample agents', 'samples')}`],
+    ['Set its Leash', 'Choose what has to wait for your approval.', roots(d).some((a) => a.leash.changed), first ? button('Set the Leash', 'leash', `data-id="${first.id}"`, 'main') : ''],
+    ['Send it somewhere', 'Every stop shows on its Trackline.', d.requests.length > 0, first ? button('Send it', 'send', `data-id="${first.id}"`, 'main') : ''],
+  ];
+  if (list.every(([, , done]) => done)) return '';
+  const next = list.findIndex(([, , done]) => !done);
+  return `<section class="card"><header><h2>Get started</h2><span class="small muted">${list.filter((x) => x[2]).length} of ${list.length} done</span></header>
+    <ol class="steps">${list.map(([t, text, done, act], i) => `<li class="${done ? 'done' : ''}"><span class="n" aria-hidden="true">${done ? icon('check') : i + 1}</span><div><p class="what">${t}${done ? '<span class="hide"> (done)</span>' : ''}</p><p class="small muted">${text}</p>${i === next ? `<div class="row">${act}</div>` : ''}</div></li>`).join('')}</ol></section>`;
+}
+const activity = (r) => `<li><button type="button" class="item" data-do="open" data-id="${r.id}"><span><span class="what">${asked(r)}</span><span class="small muted block">${r.chain.map((a) => esc(a.name)).join(', then ')}</span></span><span class="side"><span class="muted small">${time(r.at)}</span>${tag(r.outcome)}</span></button></li>`;
+
 const views = {
+  overview(d) {
+    const w = waitingFor(d);
+    const seenLately = recent(d.requests);
+    const top = roots(d);
+    const spent = seenLately.filter((r) => ['admitted', 'interrupted'].includes(r.outcome)).reduce((n, r) => n + r.amount, 0);
+    return `${head('Overview', 'Your agents, what they are asking for, and what they did.')}
+      ${steps(d)}
+      ${d.agents.length ? `${stats([['Agents running', live(d).filter((a) => a.status === 'active').length, `${count(top.length, 'root agent')}`], ['Waiting for approval', w.length, w.length ? '<a href="#leash">Open the Leash</a>' : 'Nothing to decide'], ['Requests', seenLately.length, 'Last 14 days'], ['Spent', money(spent), 'Last 14 days']])}
+      ${w.length ? `<section class="card"><header><h2>Waiting for approval</h2>${w.length > 3 ? `<a class="small" href="#leash">See all ${w.length}</a>` : ''}</header><ul class="list">${w.slice(0, 3).map(waitingRow(d)).join('')}</ul></section>` : ''}
+      ${chart(d.requests)}
+      <section class="card"><header><h2>Latest</h2><a class="small" href="#trackline">Open the Trackline</a></header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(activity).join('')}</ul>` : empty('Nothing yet.')}</section>` : ''}`;
+  },
+  keys(d) {
+    const list = roots(d);
+    return `${head('API keys', 'Each root agent connects with one key, over MCP or the API. Sub-agents work through their root agent, so they need none.', button('Create a key', 'newkey', '', 'main'))}
+      ${list.length ? `<div class="scroll" tabindex="0" role="region" aria-label="API keys"><table><thead><tr><th scope="col">Agent</th><th scope="col">Key</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><td></td></tr></thead>
+        <tbody>${list.map((a) => { const c = a.connection; return `<tr><th scope="row">${esc(a.name)}</th><td class="mono">${c.key ? `${esc(c.hint)}…` : ''}</td><td>${keyState(c)}</td><td>${c.key ? day(c.createdAt) : ''}</td><td>${c.seenAt ? ago(c.seenAt) : c.key ? 'Never' : ''}</td><td>${c.key ? (c.expiresAt ? day(c.expiresAt) : 'Never') : ''}</td>
+          <td><div class="row tight">${button(c.key ? 'Replace' : 'Create', 'key', attrs(a, c.key ? 'Replace the key of' : 'Create a key for'))}${c.key ? button('Revoke', 'revoke', attrs(a, 'Revoke the key of'), 'stop') : ''}</div></td></tr>`; }).join('')}</tbody></table></div>` : empty('No keys yet. A key belongs to a root agent, so connect one first.')}
+      <section class="card addresses"><header><h2>Where agents connect</h2></header><dl class="facts"><dt>MCP</dt><dd class="mono">${esc(address('/mcp'))}</dd><dt>API</dt><dd class="mono">${esc(address('/v1'))}</dd></dl>
+      <p class="small muted">Send the key as <span class="mono">Authorization: Bearer hmk_…</span>. Hallmark keeps only a hash of each key, so a lost one has to be replaced.</p></section>`;
+  },
   agents(d) {
     const node = (a) => `<div class="node ${a.status === 'active' ? '' : 'off'}" style="--in:${a.depth - 1}"><div>
         <p class="what"><span>${esc(a.name)}</span>${a.parent ? '' : '<span class="tag">Root agent</span>'}${a.status === 'active' ? '' : `<span class="tag bad">${STATUS[a.status]}</span>`}</p>
@@ -69,7 +111,7 @@ const views = {
       ${roots(d).length ? '<p class="small muted">Hallmark only sees sub-agents that are added here or by their root agent. A refused payment holds its amount for up to a minute, then returns it.</p>' : ''}`;
   },
   leash(d) {
-    const w = d.requests.filter((r) => r.outcome === 'waiting');
+    const w = waitingFor(d);
     const rule = (r) => {
       const l = r.leash;
       const ask = [...l.askPlaces.map((c) => esc(place(d, c).name)), ...(l.askAbove === null ? [] : [`Payments above ${money(l.askAbove)}`])];
@@ -78,8 +120,7 @@ const views = {
     };
     return `${head('Leash', 'What waits for approval, and the guardrails each root agent works inside. They hold however the agent connects, and it cannot change them.')}
       <section><h2>Waiting for approval</h2>
-      ${w.length ? `<ul class="list">${w.map((r) => `<li class="item"><div><p class="what">${asked(r)}</p>${chain(d.person.name, r)}<p class="small muted">${r.waitsOn === 'root' ? `${esc(r.chain[0].name)} decides${r.then ? ', then you' : ''}` : 'You decide'}, asked at ${time(r.at)}</p></div>
-        <div class="side">${button('Decline', 'decide', `data-id="${r.id}" data-to="false"`)}${button(r.waitsOn === 'root' ? 'Approve for root agent' : 'Approve and send', 'decide', `data-id="${r.id}" data-to="true"`, 'main')}</div></li>`).join('')}</ul>` : empty('Nothing is waiting.')}
+      ${w.length ? `<ul class="list">${w.map(waitingRow(d)).join('')}</ul>` : empty('Nothing is waiting.')}
       <p class="small muted" style="margin-top:12px">A sub-agent’s request goes to its root agent first. A connected root agent can answer those itself, but never the ones that wait for you.</p></section>
       <section><h2>Guardrails</h2>${roots(d).length ? `<ul class="list">${roots(d).map(rule).join('')}</ul>` : empty('No agents yet.')}</section>`;
   },
@@ -128,17 +169,20 @@ function showKey(name, via, key) {
   openDialog(`Connect ${esc(name)}`, 'This key is shown once. Anyone who has it can act as this agent, so keep it out of files you share.', `
     <dl class="facts stack"><dt>${via === 'mcp' ? 'MCP address' : 'API address'}</dt><dd class="mono">${esc(url)}</dd><dt>Key</dt><dd class="mono">${esc(key)}</dd></dl>
     <p class="field"><span>${via === 'mcp' ? 'Settings for your MCP client' : 'Try it'}</span></p><pre tabindex="0">${esc(sample)}</pre>
-    <p class="small muted">Your agent has to be able to reach this address. In this preview that usually means running it on the same machine.</p>
-    <div class="foot">${button('Copy', 'copy')}${button('Done', 'close', '', 'main')}</div>`);
+    <p class="small muted">Your agent has to be able to reach this address. Your agent’s Leash and Grants hold however it connects.</p>
+    <div class="foot">${button('Copy', 'copy')}${button('Done', 'close', '', 'main')}</div>`, true);
   dialog.dataset.copy = sample;
 }
 const viaField = (via = 'mcp') => `<fieldset class="field"><legend>How will it connect?</legend><div class="row">${[['mcp', 'MCP'], ['api', 'API']].map(([v, t]) => `<label class="check"><input type="radio" name="via" value="${v}" ${v === via ? 'checked' : ''}>${t}</label>`).join('')}</div></fieldset>`;
+
+const daysField = '<label class="field"><span>Key works for</span><select name="days"><option value="90">90 days</option><option value="30">30 days</option><option value="365">1 year</option><option value="">Until revoked</option></select></label>';
+const daysOf = (f) => (f.get('days') ? Number(f.get('days')) : null);
 
 const actions = ({ data, draw, refresh }) => {
   const find = (id) => data().agents.find((a) => a.id === id);
   const post = (id, what, body = {}) => call(`/api/operator/agents/${id}/${what}`, body);
   const saved = async (message) => { dialog.close(); await refresh(); toast(message); };
-  return {
+  const all = {
     pick: ({ id }) => { chosen = id; draw(); },
     open: ({ id }) => showRequest(data().requests.find((r) => r.id === id), data().person.name),
     copy: async () => {
@@ -150,17 +194,29 @@ const actions = ({ data, draw, refresh }) => {
       const d = data();
       formDialog('Connect an agent', `This makes an Imprint. ${esc(d.person.name)} will be responsible for this agent, and every sub-agent below it, for 8 hours.`,
         `<label class="field"><span>Name</span><input name="name" maxlength="60" autocomplete="off"></label>${viaField()}
-         ${permissions(d.places, (p) => p.mode === 'freeroam')}${amountField('limit', 'Spending limit (£)', 100)}`, 'Connect agent',
+         ${permissions(d.places, (p) => p.mode === 'freeroam')}${amountField('limit', 'Spending limit (£)', 100)}${daysField}`, 'Connect agent',
         async (f) => {
-          const { key } = await call('/api/operator/agents', { name: f.get('name'), caps: f.getAll('caps'), via: f.get('via'), limit: pence(f.get('limit')) });
+          const { key } = await call('/api/operator/agents', { name: f.get('name'), caps: f.getAll('caps'), via: f.get('via'), limit: pence(f.get('limit')), days: daysOf(f) });
           await refresh(); showKey(f.get('name').trim(), f.get('via'), key);
-        });
+        }, { panel: true });
     },
     key: ({ id }) => {
       const a = find(id);
-      formDialog(a.connection.key ? `New key for ${esc(a.name)}` : `Connect ${esc(a.name)}`, a.connection.key ? 'The old key stops working straight away.' : 'The agent uses this key to reach Hallmark.', viaField(a.connection.via), 'Make a key',
-        async (f) => { const { key } = await post(id, 'key', { via: f.get('via') }); await refresh(); showKey(a.name, f.get('via'), key); });
+      formDialog(a.connection.key ? `New key for ${esc(a.name)}` : `Connect ${esc(a.name)}`, a.connection.key ? 'The old key stops working straight away.' : 'The agent uses this key to reach Hallmark.', `${viaField(a.connection.via)}${daysField}`, 'Create key',
+        async (f) => { const { key } = await post(id, 'key', { via: f.get('via'), days: daysOf(f) }); await refresh(); showKey(a.name, f.get('via'), key); }, { panel: true });
     },
+    newkey: () => {
+      const list = roots(data());
+      if (!list.length) return all.connect();
+      formDialog('Create a key', 'If the agent already has a key, the old one stops working straight away.',
+        `<label class="field"><span>For which root agent?</span><select name="agent">${list.map((a) => `<option value="${a.id}">${esc(a.name)}${a.connection.key ? ' (has a key)' : ''}</option>`).join('')}</select></label>${viaField()}${daysField}`, 'Create key',
+        async (f) => { const a = find(f.get('agent')); const { key } = await post(a.id, 'key', { via: f.get('via'), days: daysOf(f) }); await refresh(); showKey(a.name, f.get('via'), key); }, { panel: true });
+    },
+    revoke: ({ id }) => {
+      const a = find(id);
+      formDialog(`Revoke the key of ${esc(a.name)}?`, 'It can no longer connect. The agent, its Imprint and its history stay.', '', 'Revoke key', async () => { await post(id, 'key/revoke'); await saved('Key revoked.'); }, { danger: true });
+    },
+    samples: async () => { await call('/api/operator/samples', {}); await refresh(); toast('Sample agents added. Remove them whenever you like.'); },
     renew: ({ id }) => {
       const a = find(id);
       formDialog(`Renew the Imprint of ${esc(a.name)}`, 'It starts a new 8 hours and a fresh spending limit, and replaces the old Imprint. Sub-agents lose anything you take away here.',
@@ -180,7 +236,7 @@ const actions = ({ data, draw, refresh }) => {
       const a = find(id);
       const n = under(data(), id).length;
       formDialog(`Remove ${esc(a.name)}?`, `${n ? `This also removes ${count(n, 'sub-agent')} below it. ` : ''}Its key stops working for good. Where it has been stays on the Trackline.`, '', 'Remove agent',
-        async () => { await post(id, 'remove'); await saved(`${a.name} was removed.`); }, true);
+        async () => { await post(id, 'remove'); await saved(`${a.name} was removed.`); }, { danger: true });
     },
     send: ({ id }) => {
       const d = data();
@@ -239,10 +295,11 @@ const actions = ({ data, draw, refresh }) => {
       $('#to-seal', dialog).onchange = (e) => { $('[data-chosen]', dialog).textContent = e.target.files[0]?.name ?? 'Up to 4 MB'; };
     },
   };
+  return all;
 };
 
-run({
-  source: '/api/operator', sections: { agents: 'Agents', leash: 'Leash', grants: 'Grants', trackline: 'Trackline', seals: 'Seals' }, views, actions,
-  badge: (id, d) => (id === 'leash' ? d.requests.filter((r) => r.outcome === 'waiting').length : 0),
-  onChange: onSealCheck,
-});
+export default {
+  name: 'I run agents', about: 'Connect them, limit them, follow them', source: '/api/operator',
+  sections: { overview: 'Overview', agents: 'Agents', leash: 'Leash', grants: 'Grants', trackline: 'Trackline', seals: 'Seals', keys: 'API keys' },
+  views, actions, onChange: onSealCheck, badge: (id, d) => (id === 'leash' ? waitingFor(d).length : 0),
+};

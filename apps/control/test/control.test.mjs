@@ -1,18 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createControl } from '../server.mjs';
+import { hallmark } from './helper.mjs';
 
 async function app(t) {
-  const c = createControl({ port: 0 });
-  const base = `http://127.0.0.1:${await c.start()}`;
-  t.after(() => c.close());
-  const get = async (p) => (await fetch(base + p)).json();
-  const post = async (p, body = {}) => {
-    const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    return { status: r.status, ...(await r.json()) };
-  };
-  const named = async (n) => (await get('/api/operator')).agents.find((a) => a.name === n);
-  return { base, get, post, named };
+  const h = await hallmark(t);
+  const me = await h.signIn();
+  await me.post('/api/operator/samples');
+  const named = async (n) => (await me.get('/api/operator')).agents.find((a) => a.name === n);
+  return { ...me, base: h.base, named };
 }
 
 test('a sub-agent request waits for its root agent, then reaches the vendor', async (t) => {
@@ -99,15 +94,15 @@ test('agents nest to the allowed depth', async (t) => {
 });
 
 test('private keys and names stay on the right side', async (t) => {
-  const { get, base } = await app(t);
+  const { get, base, home } = await app(t);
   const operator = JSON.stringify(await get('/api/operator'));
   const vendor = JSON.stringify(await get('/api/vendor'));
   for (const s of [operator, vendor]) assert.doesNotMatch(s, /"d":|priv|attestation"/);
-  assert.doesNotMatch(vendor, /Sample operator/);
-  assert.equal((await fetch(`${base}/service/payments`, { method: 'POST' })).status, 401);
-  assert.equal((await fetch(`${base}/api/operator/agents`, { method: 'POST', body: '{}' })).status, 415);
+  assert.doesNotMatch(vendor, /Ada Operator|ada@/);
+  assert.equal((await fetch(`${home}/service/payments`, { method: 'POST' })).status, 401);
+  assert.equal((await fetch(`${base}/api/operator`)).status, 401);
   assert.equal((await fetch(`${base}/server.mjs`)).status, 404);
-  for (const page of ['', 'vendor.html', 'agents.html']) assert.match(await (await fetch(`${base}/${page}`)).text(), /Hallmark/);
+  assert.match(await (await fetch(base)).text(), /Hallmark/);
 });
 
 test('Freeroam watches and never refuses, even a blocked agent', async (t) => {
@@ -128,13 +123,13 @@ test('Freeroam watches and never refuses, even a blocked agent', async (t) => {
 });
 
 test('a vendor can put up a barricade and take it down', async (t) => {
-  const { base, get, post, named } = await app(t);
+  const { home, get, post, named } = await app(t);
   const root = await named('Operations lead');
   const go = () => post('/api/operator/requests', { agent: root.id, action: 'pages' });
-  assert.equal((await fetch(`${base}/service/pages`)).status, 200);
+  assert.equal((await fetch(`${home}/service/pages`)).status, 200);
   await post('/api/vendor/places/pages', { mode: 'barricade' });
   for (const p of ['/service/pages', '/service/pages?x=1', '/service//Pages', '/service/%70ages']) {
-    assert.notEqual((await fetch(base + p)).status, 200, p);
+    assert.notEqual((await fetch(home + p)).status, 200, p);
   }
   assert.equal((await go()).outcome, 'admitted');
   await post('/api/vendor/places/pages', { mode: 'freeroam' });
@@ -142,7 +137,7 @@ test('a vendor can put up a barricade and take it down', async (t) => {
   assert.equal((await post('/api/vendor/places/payments', { mode: 'freeroam' })).status, 400);
 
   const { id } = await post('/api/vendor/places', { name: 'Trade prices', address: 'trade', mode: 'barricade' });
-  assert.equal((await fetch(`${base}/service/trade`)).status, 401);
+  assert.equal((await fetch(`${home}/service/trade`)).status, 401);
   assert.equal((await post('/api/operator/requests', { agent: root.id, action: id })).outcome, 'refused', 'approved before the place existed');
   await post('/api/operator/agents', { name: 'Trade buyer', caps: [id], limit: 0 });
   const buyer = await named('Trade buyer');

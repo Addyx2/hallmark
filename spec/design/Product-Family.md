@@ -181,3 +181,4 @@ from the sections above, this table describes what is built.
 | **Grants** | The limits passed to each agent. A sub-agent never gets more than its parent. |
 | **Trackline** | Where each agent has been, matched to the vendor's log. |
 | **Seal** | The mark left on a file an agent made. For files. See `Seal-v2-Design.md`. |
+| **API keys** | One key for each root agent, used over MCP or the API. |

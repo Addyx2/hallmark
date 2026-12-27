@@ -111,6 +111,17 @@ export class Gateway {
     }).id;
   }
 
+  /**
+   * Put an approval back after a restart, with what was already used, so its limits
+   * carry on instead of starting again. Returns undefined once it has expired.
+   */
+  restoreAttestation(jws, used = {}) {
+    if (verifyAttestation(jws, this.idpKeys).claims.exp <= this.clock()) return undefined;
+    const id = this.registerAttestation(jws);
+    this.budgets.charge(id, used);
+    return id;
+  }
+
   /** Verify with a key that is trusted only for this call until everything passes. */
   admitSession(jws, key, opts, onSeen, extra) {
     const id = kid(publicOnly(key));

@@ -17,10 +17,11 @@ Versions are **SDK** versions. The protocol remains **draft v1** and is not rati
 
 ### Added
 
-- `apps/control`: separate pages for vendors (Freeroam, Barricades, Known agents,
-  Proof) and for people running agents of any kind (Agents, Leash, Grants, Trackline,
-  Seals). Root agents connect over MCP or an API with a key, and their Imprint covers
-  every sub-agent. Sample identities, no sign-in, state in memory.
+- `apps/control`: a console with one area for vendors (Freeroam, Barricades, Known agents,
+  Proof) and one for people running agents of any kind (Agents, Leash, Grants,
+  Trackline, Seals, API keys). Root agents connect over MCP or an API with a key, and their Imprint covers
+  every sub-agent. Sign-in by email code, Google or GitHub, a separate
+  workspace for each account, and storage that survives a restart.
 - `packages/webbotauth`: signs and checks web requests, following the Web Bot Auth
   draft. Barricades can require it, so a copied pass is refused; Freeroam uses it to
   name outside agents from providers the vendor lists.

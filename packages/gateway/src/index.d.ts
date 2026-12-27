@@ -42,7 +42,7 @@ export declare class RevocationStore {
 export declare function signRevocation(privateJwk: Jwk, body: Partial<RevocationManifest> & { v: number; iat: number; exp: number }): RevocationManifest;
 
 export declare class AuditLog {
-  constructor(o?: { file?: string; signingKey?: Jwk; tenant?: string });
+  constructor(o?: { file?: string; store?: { load(): AuditEntry[]; append(entry: AuditEntry): void }; signingKey?: Jwk; tenant?: string });
   entries: AuditEntry[];
   append(event: Record<string, unknown>): AuditEntry;
   checkpoint(now?: number): string;
@@ -59,6 +59,8 @@ export interface GatewayOptions {
 export declare class Gateway {
   constructor(o: GatewayOptions);
   registerAttestation(jws: string): string;
+  /** Put an approval back after a restart, with what was already used. */
+  restoreAttestation(jws: string, used?: Usage): string | undefined;
   registerRoot(jws: string, key: Jwk): string;
   registerSpawn(o: { parent: string; passport: string; authorization: string; key: Jwk }): string;
   verify(jws: string, o: { method: string; path: string; tlsCertJkt?: string; popJws?: string; approvalJws?: string }): Verification;

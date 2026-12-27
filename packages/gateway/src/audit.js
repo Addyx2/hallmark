@@ -78,9 +78,14 @@ export function verifyCheckpoint(jws, publicKeys, entries) {
 }
 
 export class AuditLog {
-  /** @param {{file?: string, signingKey?: object, tenant?: string}} o One process per file. */
-  constructor({ file, signingKey, tenant } = {}) {
+  /**
+   * Keep the log in a `file`, or in a `store` with `load()` and `append(entry)`. One process per log.
+   * @param {{file?: string, store?: {load(): object[], append(entry: object): void}, signingKey?: object, tenant?: string}} o
+   */
+  constructor({ file, store, signingKey, tenant } = {}) {
+    if (file && store) throw new TypeError('AuditLog takes a file or a store, not both');
     this.file = file;
+    this.store = store;
     this.signingKey = signingKey;
     this.tenant = tenant;
     this.entries = [];
@@ -90,6 +95,10 @@ export class AuditLog {
       } catch { bad('log file is not valid JSON lines'); }
       verifyEntries(this.entries);
     }
+    if (store) {
+      this.entries = store.load();
+      verifyEntries(this.entries);
+    }
   }
 
   append(event) {
@@ -97,6 +106,7 @@ export class AuditLog {
     entry.hash = entryHash(entry);
     // Write first: a request is never allowed on the strength of an unrecorded decision.
     if (this.file) appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    this.store?.append(entry);
     this.entries.push(entry);
     return entry;
   }

@@ -1,25 +1,37 @@
-// Pieces both pages use. Each page only ever asks the server for its own side.
+// Pieces every page uses.
 
 export const $ = (s, el = document) => el.querySelector(s);
-const main = $('#main');
-const nav = $('#nav');
 export const dialog = $('#dialog');
 const api = document.querySelector('meta[name="hallmark-api"]').content;
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const money = (p) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(p / 100);
-export const time = (s) => new Date(s * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+export const time = (s) => {
+  const d = new Date(s * 1000);
+  const clock = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? clock : `${day(s)}, ${clock}`;
+};
+export const day = (s) => {
+  const d = new Date(s * 1000);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+};
 export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Kept in memory only. An embedded preview may not get cookies.
+const session = { token: '', ended: () => {} };
+export const useSession = (o) => Object.assign(session, o);
 
 export async function call(path, body) {
   let res;
+  const own = session.token ? { 'x-hallmark-session': session.token } : {};
   try {
-    res = await fetch(api + path, body === undefined ? {} : {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    res = await fetch(api + path, body === undefined ? { headers: own } : {
+      method: 'POST', headers: { ...own, 'content-type': 'application/json', 'x-hallmark': '1' }, body: JSON.stringify(body),
     });
   } catch { throw new Error('Hallmark is not responding. Check that the server is running.'); }
   let out;
   try { out = await res.json(); } catch { throw new Error('Hallmark is not responding. Check that the server is running.'); }
+  if (res.status === 401 && !path.startsWith('/api/session')) session.ended();
   if (!res.ok) throw new Error(out.error || 'Something went wrong. Try again.');
   return out;
 }
@@ -36,7 +48,7 @@ export function toast(message) {
 
 const OUTCOME = {
   observed: ['roam', 'Roamed'], admitted: ['good', 'Admitted'], refused: ['bad', 'Refused'], declined: ['', 'Declined'],
-  waiting: ['wait', 'Waiting'], sending: ['', 'Sending'],
+  waiting: ['wait', 'Waiting'], sending: ['', 'Sending'], interrupted: ['wait', 'Interrupted'],
 };
 export const tag = (o) => `<span class="tag ${OUTCOME[o][0]}">${OUTCOME[o][1]}</span>`;
 export const chain = (person, r) => {
@@ -49,12 +61,13 @@ export const head = (title, text, action = '') => `<div class="head"><div><h1>${
 export const empty = (text) => `<p class="empty">${text}</p>`;
 export const button = (text, act, attrs = '', kind = '') => `<button type="button" class="btn ${kind}" data-do="${act}" ${attrs}>${text}</button>`;
 
-export function openDialog(title, intro, body) {
+export function openDialog(title, intro, body, panel = false) {
+  dialog.classList.toggle('panel', panel);
   dialog.innerHTML = `<button type="button" class="x" data-do="close" aria-label="Close">×</button><h2 id="dialog-title">${title}</h2>${intro ? `<p class="muted">${intro}</p>` : ''}${body}`;
   if (!dialog.open) dialog.showModal();
 }
-export function formDialog(title, intro, fields, submit, onSubmit, danger) {
-  openDialog(title, intro, `<form novalidate>${fields}<p class="error" role="alert"></p><div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn ${danger ? 'stop' : 'main'}">${submit}</button></div></form>`);
+export function formDialog(title, intro, fields, submit, onSubmit, { danger, panel } = {}) {
+  openDialog(title, intro, `<form novalidate>${fields}<p class="error" role="alert"></p><div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn ${danger ? 'stop' : 'main'}">${submit}</button></div></form>`, panel);
   $('form', dialog).onsubmit = async (e) => {
     e.preventDefault();
     const button = $('.foot button:last-child', dialog);
@@ -96,7 +109,7 @@ export function save(name, data, type = 'application/octet-stream') {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-async function download(id) {
+export async function download(id) {
   save(`hallmark-evidence-${id}.json`, JSON.stringify(await call(`/api/evidence/${id}`), null, 2), 'application/json');
   toast('Evidence contains the responsible person’s ID, so share it with care.');
 }
@@ -136,61 +149,24 @@ export async function onSealCheck(e, draw) {
   draw();
 }
 
-/**
- * Run a page: sections live in the address (#freeroam), so back and links work.
- * `badge` may return a count to show beside a section.
- */
-export async function run({ source, sections, views, actions, badge = () => 0, onChange }) {
-  let data;
-  let drawn = '';
-  const section = () => { const id = location.hash.slice(1); return Object.hasOwn(sections, id) ? id : Object.keys(sections)[0]; };
+// ---- overview pieces ----
 
-  function draw() {
-    if (!data) return;
-    const now = section();
-    const navHtml = Object.entries(sections).map(([id, text]) => {
-      const n = badge(id, data);
-      return `<a href="#${id}" ${now === id ? 'aria-current="page"' : ''}>${text}${n ? `<b aria-label="${n} waiting">${n}</b>` : ''}</a>`;
-    }).join('');
-    const html = views[now](data);
-    if (drawn === navHtml + html) return;
-    drawn = navHtml + html;
-    // Redrawing must not steal focus from someone using a keyboard, or lose their place in a list.
-    const el = document.activeElement;
-    const inside = el && (main.contains(el) || nav.contains(el));
-    const key = inside && (el.getAttribute('href') ? `[href="${CSS.escape(el.getAttribute('href'))}"]`
-      : ['do', 'id'].filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k])}"]`).join(''));
-    const scrolled = main.dataset.section === now ? [...main.querySelectorAll('[data-scroll]')].map((x) => x.scrollLeft) : [];
-    main.dataset.section = now;
-    nav.innerHTML = navHtml;
-    main.innerHTML = html;
-    main.querySelectorAll('[data-scroll]').forEach((x, i) => { x.scrollLeft = scrolled[i] ?? (x.dataset.scroll === 'start' ? 0 : x.scrollWidth); });
-    const here = nav.querySelector('[aria-current]');
-    if (here) nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2;
-    if (key) document.querySelector(key)?.focus({ preventScroll: true });
-  }
-  async function refresh() {
-    try {
-      data = await call(source);
-      draw();
-    } catch (e) {
-      if (!data) main.innerHTML = `<p class="note bad">${esc(e.message)}</p>`; else toast(e.message);
-    }
-  }
-
-  const all = { close: () => dialog.close(), evidence: ({ id }) => download(id), ...actions({ data: () => data, draw, refresh }) };
-  document.addEventListener('click', async (e) => {
-    if (e.target === dialog) return dialog.close();
-    const b = e.target.closest('[data-do]');
-    const act = b && all[b.dataset.do];
-    if (!act) return;
-    b.disabled = true;
-    try { await act(b.dataset); } catch (err) { toast(err.message); await refresh(); } finally { b.disabled = false; }
+const DAYS = 14;
+const dayStart = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime() / 1000; };
+export const recent = (requests) => requests.filter((r) => r.at >= dayStart(DAYS - 1));
+/** Requests a day for two weeks, stacked by what happened to them. */
+export function chart(requests) {
+  const kinds = [['observed', 'Roamed'], ['admitted', 'Admitted'], ['refused', 'Refused']];
+  const days = Array.from({ length: DAYS }, (_, i) => {
+    const [from, to] = [dayStart(DAYS - 1 - i), dayStart(DAYS - 2 - i)];
+    const of = requests.filter((r) => r.at >= from && r.at < to);
+    return { from, n: kinds.map(([k]) => of.filter((r) => r.outcome === k).length) };
   });
-  if (onChange) document.addEventListener('change', (e) => Promise.resolve(onChange(e, draw)).catch((err) => toast(err.message)));
-  addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
-
-  main.innerHTML = '<p class="muted">Loading…</p>';
-  await refresh();
-  setInterval(() => { if (!document.hidden && !dialog.open) refresh(); }, 5000);
+  const total = (d) => d.n.reduce((a, b) => a + b, 0);
+  const top = Math.max(4, ...days.map(total));
+  const say = (d) => `${day(d.from)}: ${kinds.map(([, t], i) => `${d.n[i]} ${t.toLowerCase()}`).join(', ')}`;
+  return `<section class="card"><header><h2>Requests a day</h2><ul class="legend">${kinds.map(([k, t]) => `<li><i class="${k}"></i>${t}</li>`).join('')}</ul></header>
+    <div class="chart" role="img" aria-label="Requests a day for the last ${DAYS} days. ${esc(days.filter(total).map(say).join('. ') || 'None yet.')}"><span class="top">${top}</span>
+    ${days.map((d, i) => `<div class="day" title="${esc(say(d))}"><div class="bars">${d.n.map((n, k) => (n ? `<i class="${kinds[k][0]}" style="height:${(n / top) * 100}%"></i>` : '')).join('')}</div><small>${i % 3 === 1 ? esc(day(d.from)) : ''}</small></div>`).join('')}</div></section>`;
 }
+export const stats = (list) => `<dl class="stats">${list.map(([t, v, note]) => `<div><dt>${t}</dt><dd>${v}</dd>${note ? `<p class="small muted">${note}</p>` : ''}</div>`).join('')}</dl>`;

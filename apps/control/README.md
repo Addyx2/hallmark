@@ -1,21 +1,25 @@
-# Hallmark control preview
+# Hallmark control
 
-Separate pages for the two sides, on one working system.
+Sign in, then switch between two areas on one working system. Each account has its own
+workspace: its own agents, vendor side, log and signing keys.
 
-**`agents.html`**, for people who run agents of any kind:
+**I run agents**, for people who run agents of any kind:
 
 | Page | Use |
 | --- | --- |
+| Overview | First steps, what is waiting, and requests a day. |
 | Agents | Connect a root agent over MCP or the API, and add, pause or remove agents. Its Imprint names the responsible person and covers every sub-agent. |
 | Leash | Approvals and guardrails: what needs a person first, requests an hour, how many sub-agents. |
 | Grants | What each agent may do. Limits only ever narrow on the way down. |
 | Trackline | Everywhere an agent has been, matched to the vendor's log. |
 | Seals | Mark files agents made, and check a file's seal. |
+| API keys | One key for each root agent: create, replace, revoke, and see when it was last used. |
 
-**`vendor.html`**, for services that receive agents:
+**I receive agents**, for services that agents visit:
 
 | Page | Use |
 | --- | --- |
+| Overview | Visits, admissions and refusals. |
 | Freeroam | Open places. Nobody is refused, and visitors that sign their requests are named. |
 | Barricades | Guarded places. A visitor needs a responsible person, permission and root approval. Payments and deletions always need a request signed by the agent itself. |
 | Known agents | Who has visited, and blocking. |
@@ -25,25 +29,55 @@ Separate pages for the two sides, on one working system.
 npm install && npm run start:control   # http://127.0.0.1:4330/
 ```
 
+That starts a **preview**. Without an email service, sign-in codes appear on screen, so an
+email address proves nothing: do not keep anything private in it.
+
+## Run it for real
+
+`node apps/control/server.mjs` (Node 20 or later) refuses to start without `HALLMARK_URL`
+and at least one way to sign in.
+
+| Setting | Use |
+| --- | --- |
+| `HALLMARK_URL` | The public `https://` address. |
+| `RESEND_API_KEY`, `HALLMARK_EMAIL_FROM` | Sends the six-digit codes. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in. Return address `/auth/google/callback`. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in. Return address `/auth/github/callback`. |
+| `HALLMARK_SECRET` | Encrypts stored private keys. If unset, a `master.key` file is made in the data folder. |
+| `HALLMARK_DATA` | Where data is kept. Default `apps/control/data/live`. |
+| `PORT` | Default 4330. |
+
+Back up the data folder and the secret together: one is useless without the other.
+
 ## Connect an agent
 
 Choose **Connect an agent** to get a key, shown once. Send it as
 `Authorization: Bearer hmk_...`.
 
 - **MCP:** `/mcp`, Streamable HTTP, revision 2026-07-28 and earlier `initialize` clients.
-- **API:** `GET /v1` lists the same tools; call one with `POST /v1/<tool>`.
+- **API:** `GET /v1/me`, `GET` and `POST /v1/agents`, `POST /v1/requests`, `GET /v1/trackline`
+  and others. They do the same things as the MCP tools.
 
 A connected root agent can add sub-agents, send requests, answer its sub-agents'
 requests, read its Trackline and seal files. It cannot change its Leash or answer a
 request that waits for a person.
 
+## What is stored
+
+One SQLite file. Agent and workspace private keys are encrypted; connection keys, sessions
+and codes are kept only as hashes. The log can only be added to, and is checked for edits
+and missing entries each time a workspace opens. A request cut off by a restart is marked
+interrupted and still counts as spent, because the vendor may have received it.
+
 ## Limits
 
+- Not independently security reviewed. Draft v1, not ratified.
 - MCP connects an agent; it does not prove which model or company is behind it.
   Anyone holding the key can act as that agent. The key stands in for the OAuth
   sign-in MCP describes, which is not built.
+- The server can use agent private keys. Whoever runs it has to be trusted.
+- Google and GitHub sign-in have been tested only against stand-ins.
+- Agents in one workspace cannot visit the vendor side of another yet.
+- One person per workspace. No team members or account deletion yet. One process only.
 - Sub-agents created outside Hallmark are invisible to it.
-- People, places and the identity provider are samples. Place kinds are labels.
-- There is no sign-in, agent private keys are held in the server's memory, and
-  everything is lost on restart. Do not expose it to a network: anyone who can reach
-  it can use both sides.
+- Places and the identity provider are samples. Place kinds are labels.

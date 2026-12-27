@@ -1,22 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createControl } from '../server.mjs';
+import { hallmark } from './helper.mjs';
 
 const CURRENT = '2026-07-28';
 const VERSION = 'io.modelcontextprotocol/protocolVersion';
 
 async function app(t) {
-  const c = createControl({ port: 0 });
-  const port = await c.start();
-  const base = `http://127.0.0.1:${port}`;
-  t.after(() => c.close());
-  const get = async (p, headers = {}) => { const r = await fetch(base + p, { headers }); return { status: r.status, ...(await r.json()) }; };
-  const post = async (p, body = {}, headers = {}) => {
-    const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-    const text = await r.text();
-    return { status: r.status, ...(text ? JSON.parse(text) : {}) };
-  };
+  const h = await hallmark(t);
+  const { get, post, home } = await h.signIn();
+  await post('/api/operator/samples');
   const state = () => get('/api/operator');
   const { id, key } = await post('/api/operator/agents', { name: 'Connected', caps: ['pages', 'records', 'payments', 'delete'], limit: 300_00 });
   const auth = { authorization: `Bearer ${key}` };
@@ -27,7 +20,7 @@ async function app(t) {
     const { result } = await mcp('tools/call', { name, arguments: args });
     return result.isError ? { error: result.content[0].text } : result.structuredContent;
   };
-  return { port, base, get, post, state, id, key, auth, mcp, tool };
+  return { port: h.port, base: h.base, home, get, post, state, id, key, auth, mcp, tool };
 }
 
 test('MCP follows the current version and still answers older clients', async (t) => {
@@ -187,16 +180,16 @@ test('seals name the agent and person, and show when a file changed', async (t) 
 });
 
 test('outside agents are recognised at Freeroam but still need a pass at a barricade', async (t) => {
-  const { base, get, post, port } = await app(t);
+  const { home, get, post, port } = await app(t);
   const signed = await post('/api/vendor/freeroam/visitor', { signed: true });
   assert.deepEqual([signed.outcome, signed.identified], ['observed', true]);
   await post('/api/vendor/providers', { origin: 'https://signed-agent.example', on: false });
   assert.equal((await post('/api/vendor/freeroam/visitor', { signed: true })).identified, false, 'the vendor chooses who to recognise');
-  assert.equal((await fetch(`${base}/service/docs`)).status, 200);
-  assert.equal((await fetch(`${base}/service/records`)).status, 401);
+  assert.equal((await fetch(`${home}/service/docs`)).status, 200);
+  assert.equal((await fetch(`${home}/service/records`)).status, 401);
   // A bad signature header must never crash or block Freeroam.
   const status = await new Promise((resolve, reject) => {
-    http.get({ port, path: '/service/docs', headers: { signature: 'x', 'signature-input': '((', 'signature-agent': '?' } }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+    http.get({ port, path: `${new URL(home).pathname}/service/docs`, headers: { signature: 'x', 'signature-input': '((', 'signature-agent': '?' } }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
   });
   assert.equal(status, 200);
   const seen = (await get('/api/vendor')).requests.filter((r) => r.outside);

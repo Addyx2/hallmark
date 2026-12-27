@@ -1,4 +1,4 @@
-import { $, dialog, esc, money, time, count, call, toast, tag, chain, asked, head, empty, button, formDialog, pence, showRequest, run, sealCheck, onSealCheck } from './shared.js';
+import { $, dialog, esc, money, time, count, call, toast, tag, chain, asked, head, empty, button, formDialog, pence, showRequest, sealCheck, onSealCheck, chart, stats, recent } from './shared.js';
 
 const proof = {}; // last answers on the Proof section
 let filter = 'all';
@@ -9,6 +9,15 @@ const row = (r) => `<li><button type="button" class="item" data-do="open" data-i
 const where = (p) => `<span class="mono muted">${esc(p.path)}</span>`;
 
 const views = {
+  gate(d) {
+    const lately = recent(d.requests);
+    const n = (o) => lately.filter((r) => r.outcome === o).length;
+    const by = (m) => d.places.filter((p) => p.mode === m).length;
+    return `${head('Overview', 'Who came to your service, and what your barricades did.')}
+      ${stats([['Visits', lately.length, 'Last 14 days'], ['Admitted', n('admitted'), 'Showed a full pass'], ['Refused', n('refused'), '<a href="#barricades">Open Barricades</a>'], ['Places', d.places.length, `${by('freeroam')} open, ${by('barricade')} with a barricade${by('closed') ? `, ${by('closed')} closed` : ''}`]])}
+      ${chart(d.requests)}
+      <section class="card"><header><h2>Latest</h2><a class="small" href="#freeroam">Open Freeroam</a></header>${d.requests.length ? `<ul class="list">${d.requests.slice(0, 6).map(row).join('')}</ul>` : empty('No agent has come by yet. To see how it works, send a dishonest visitor from Proof, or add sample agents.')}</section>`;
+  },
   freeroam(d) {
     const open = d.places.filter((p) => p.mode === 'freeroam');
     const visits = d.requests.filter((r) => r.mode === 'freeroam');
@@ -134,4 +143,7 @@ async function onChange(e, draw) {
   } catch (err) { toast(err.message); }
 }
 
-run({ source: '/api/vendor', sections: { freeroam: 'Freeroam', barricades: 'Barricades', known: 'Known agents', proof: 'Proof' }, views, actions, onChange });
+export default {
+  name: 'I receive agents', about: 'Let them roam, or put up barricades', source: '/api/vendor',
+  sections: { gate: 'Overview', freeroam: 'Freeroam', barricades: 'Barricades', known: 'Known agents', proof: 'Proof' }, views, actions, onChange,
+};

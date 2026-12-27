@@ -44,7 +44,7 @@ inherit the same lineage rather than invent a second identity system.
 | [`packages/webbotauth/`](packages/webbotauth/) | Signed web requests, following the Web Bot Auth draft (`@pascaal/webbotauth`, draft, unpublished) |
 | [`packages/seal/`](packages/seal/) | Seals: signed marks on files agents made (`@pascaal/seal`, draft, unpublished) |
 | [`examples/provider-demo/`](examples/provider-demo/) | Runnable Freeroam → Barricade demo with a local control-room dashboard |
-| [`apps/control/`](apps/control/) | Working pages for vendors (Freeroam, Barricades) and agent operators (Agents, Leash, Grants, Trackline, Seals), with an MCP and API connection and sample identities |
+| [`apps/control/`](apps/control/) | Working console with sign-in and saved data, for vendors (Freeroam, Barricades) and agent operators (Agents, Leash, Grants, Trackline, Seals, API keys), with MCP and API connections |
 | [`apps/console/`](apps/console/) | A developer console with organizations, roles, projects, scoped keys, agents, grants, traffic, receipts, usage and agent-readable docs — UI preview with mocked data |
 | [`docs/product-architecture.md`](docs/product-architecture.md) | Target architecture for the hosted Pascaal Console |
 | [`docs/quickstart.md`](docs/quickstart.md) | Provider setup, framework snippets and verification scope |
@@ -75,7 +75,7 @@ integration. [`PRODUCT.md`](PRODUCT.md) defines the buyer and the 15-minute MVP;
 npm install               # at the repo root; links the workspace packages
 npm run test:all
 npm run start --workspace @pascaal/provider-demo
-npm run start:control     # vendor and agent-operator interfaces at http://127.0.0.1:4330/
+npm run start:control     # Hallmark control, in preview mode, at http://127.0.0.1:4330/
 npm run start:console     # console UI preview at http://127.0.0.1:4320/
 ```
 
