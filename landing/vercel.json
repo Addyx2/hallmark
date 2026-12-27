@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/:page(vendor|agentuser|mcp)", "destination": "https://hallmark-control-jeuu.onrender.com/:page" },
+    { "source": "/:part(app|api|auth|v1|w)/:rest*", "destination": "https://hallmark-control-jeuu.onrender.com/:part/:rest*" }
+  ]
+}
