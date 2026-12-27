@@ -16,7 +16,7 @@
     "test:landing": "node --test landing/test/landing.test.mjs",
     "test:all": "npm run test:packages && npm run test:demo && npm run test:console && npm run test:landing && npm run test:control",
     "start:console": "node apps/console/serve.mjs",
-    "test:control": "node --test apps/control/test/control.test.mjs apps/control/test/connect.test.mjs apps/control/test/accounts.test.mjs",
+    "test:control": "node --test apps/control/test/control.test.mjs apps/control/test/connect.test.mjs apps/control/test/accounts.test.mjs apps/control/test/security.test.mjs",
     "start:control": "node apps/control/server.mjs --preview"
   },
   "engines": {
