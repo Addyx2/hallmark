@@ -1,0 +1,16 @@
+{
+  "name": "@pascaal/seal",
+  "version": "0.1.0",
+  "description": "Hallmark seals: signed marks on files made by AI agents",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": { ".": "./src/index.js", "./package.json": "./package.json" },
+  "files": ["src", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "license": "Apache-2.0",
+  "private": false,
+  "dependencies": { "@pascaal/gateway": "0.1.0", "@pascaal/hallmark": "0.1.0" },
+  "scripts": { "test": "node --test test/seal.test.mjs", "pack:dry": "npm pack --dry-run" },
+  "repository": { "type": "git", "url": "git+https://github.com/Addyx2/hallmark.git", "directory": "packages/seal" },
+  "homepage": "https://hallmark.pascaal.com"
+}

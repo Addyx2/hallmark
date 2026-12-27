@@ -168,6 +168,31 @@ section > .list, section > .empty { margin-top: 12px; }
 .door span { margin-top: auto; color: var(--blue); font-weight: 550; }
 .door:hover { border-color: var(--blue); }
 
+.tree { margin-top: 0; }
+.tree > header { align-items: center; }
+.conn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.imprint { padding: 14px 18px; border-bottom: 1px solid var(--line); border-left: 2px solid var(--blue); }
+.btn.link { min-height: 24px; padding: 0; border: 0; background: none; color: var(--blue); text-decoration: underline; font-size: 13px; }
+.rules { margin-top: 8px; }
+.facts.stack { margin-top: 16px; }
+.scroll { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr > :first-child { position: sticky; left: 0; background: var(--paper); }
+thead > tr > :first-child { background: var(--wash); }
+tbody tr:last-child > * { border-bottom: 0; }
+thead > tr > * { background: var(--wash); color: var(--muted); font-size: 13px; font-weight: 550; }
+tbody th { font-weight: 550; padding-left: calc(12px + var(--in) * 16px); }
+td.yes { color: var(--green); font-weight: 550; }
+td.held { color: var(--amber); }
+td.no, td.open { color: var(--muted); }
+pre { margin: 0; padding: 12px; overflow-x: auto; background: var(--wash); border: 1px solid var(--line); font: 13px/1.5 var(--mono); }
+pre + p { margin-top: 12px; }
+.file { position: relative; }
+.file input { position: absolute; opacity: 0; width: 1px !important; min-height: 0 !important; height: 1px; padding: 0 !important; }
+.file:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.field input[type=radio] { width: 18px !important; min-height: 0 !important; height: 18px; padding: 0 !important; accent-color: var(--blue); }
+
 @media (max-width: 760px) {
   .top { padding: 12px 16px; }
   .sample { margin: 0; }
@@ -178,7 +203,8 @@ section > .list, section > .empty { margin-top: 12px; }
   main { padding: 24px 16px 56px; }
   .item, .node { grid-template-columns: minmax(0, 1fr); }
   .agents nav { width: 100%; }
-  .agents nav a { flex: 1; justify-content: center; }
+  .agents nav a { flex: 1 0 auto; justify-content: center; padding: 8px 10px; }
+  .facts { grid-template-columns: 100px minmax(0, 1fr); }
   .agents nav a[aria-current="page"] { background: #fff; box-shadow: none; }
   .trackline { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .item .side { justify-content: flex-start; }

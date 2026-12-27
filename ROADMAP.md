@@ -68,8 +68,9 @@ work, gated on the Phase 3 managed trust service.
 
 ## Control interfaces note
 
-`apps/control/` runs a vendor page (Freeroam and Barricades) and an agents page
-(Trackline, agents and approvals) against the real packages. It has no sign-in, uses a sample identity provider and keeps state in
+`apps/control/` runs vendor pages (Freeroam, Barricades) and agent pages (Agents,
+Leash, Grants, Trackline, Seals) against the real packages. Root agents connect over
+MCP or an API with a key; MCP's OAuth sign-in is not built. It has no sign-in, uses a sample identity provider and keeps state in
 memory, so Phase 4 is not complete.
 
 ## Phase 5 note

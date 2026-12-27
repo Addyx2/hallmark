@@ -17,11 +17,15 @@ Versions are **SDK** versions. The protocol remains **draft v1** and is not rati
 
 ### Added
 
-- `apps/control`: separate pages for vendors and for people running agents. Vendors
-  open places to Freeroam or put up barricades, with a signed policy, a limit per
-  order, agent blocking and evidence checks. Operators follow each agent on its
-  Trackline, approve requests and stop agents. Sample identities, no sign-in, state
-  in memory.
+- `apps/control`: separate pages for vendors (Freeroam, Barricades, Known agents,
+  Proof) and for people running agents of any kind (Agents, Leash, Grants, Trackline,
+  Seals). Root agents connect over MCP or an API with a key, and their Imprint covers
+  every sub-agent. Sample identities, no sign-in, state in memory.
+- `packages/webbotauth`: signs and checks web requests, following the Web Bot Auth
+  draft. Barricades can require it, so a copied pass is refused; Freeroam uses it to
+  name outside agents from providers the vendor lists.
+- `packages/seal`: signed marks on files agents made, inside PNG, JPEG, PDF, HTML, SVG
+  and Markdown, or as a separate `.seal` file. Checked offline.
 - Root approval: the root agent signs every request made by an agent below it.
   The gateway requires it by default.
 - `packages/gateway`: traces an agent to the human who authorized it. Attestation
