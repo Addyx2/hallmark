@@ -14,8 +14,10 @@
     "test:demo": "node --test examples/provider-demo/test/demo.test.mjs examples/provider-demo/test/dashboard.test.mjs",
     "test:console": "node --test apps/console/test/console.test.mjs",
     "test:landing": "node --test landing/test/landing.test.mjs",
-    "test:all": "npm run test:packages && npm run test:demo && npm run test:console && npm run test:landing",
-    "start:console": "node apps/console/serve.mjs"
+    "test:all": "npm run test:packages && npm run test:demo && npm run test:console && npm run test:landing && npm run test:control",
+    "start:console": "node apps/console/serve.mjs",
+    "test:control": "node --test apps/control/test/control.test.mjs",
+    "start:control": "node apps/control/server.mjs"
   },
   "engines": {
     "node": ">=18"

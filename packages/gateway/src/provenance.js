@@ -4,7 +4,7 @@
 import { jwsVerify, seal, jkt, kid, HallmarkError } from '@pascaal/hallmark';
 import {
   PASSPORT_TYP, ATTESTATION_TYP, SPAWN_TYP, list,
-  assertAttestation, assertPassport, checkStructure, checkNarrowing, checkParentLink, checkAttestationLink,
+  assertAttestation, assertPassport, checkStructure, checkNarrowing, checkParentLink, checkAttestationLink, checkRootApproval,
 } from './lineage.js';
 import { entryHash, verifyCheckpoint, verifyMerkleProof } from './audit.js';
 
@@ -69,6 +69,10 @@ export function verifyProvenance(bundle, trust) {
       if (entry.hash !== entryHash(entry) || entry.session !== parent.claims.sub
           || !verifyMerkleProof(entry.hash, entry.seq, checkpoint.size, proof, checkpoint.root)) {
         fail('HLM_1005', 'malformed', 'receipt is not in the signed audit log for this session');
+      }
+      if (entry.approval) {
+        const { key } = bundle.chain[0];
+        checkRootApproval(entry.approval, (k) => (k === kid(key) ? key : undefined), at, parent.claims, parent.seal, entry);
       }
       return entry;
     });

@@ -27,7 +27,7 @@ gateway.registerSpawn({ parent: rootPassport, passport, authorization, key: chil
 app.use('/api', gateway.middleware());        // req.hallmark.human.sub is the human
 ```
 
-`issueAttestation`, `issueRootPassport`, `spawnPassport`, `provePossession` and
+`issueAttestation`, `issueRootPassport`, `spawnPassport`, `approveRequest`, `provePossession` and
 `signRevocation` create the signed inputs. Private keys are passed in, never stored.
 
 ## Check evidence offline
@@ -43,6 +43,9 @@ hallmark-provenance audit audit.jsonl --checkpoint checkpoint.jws --audit-key au
 ## Additions to the draft spec
 
 - The parent signs a `hallmark+spawn-authorization` for the exact child passport.
+- The root agent signs every request made by an agent below it
+  (`hallmark+root-approval`, sent as `X-Hallmark-Root-Approval`). On by default;
+  set `rootApproval: false` to turn it off.
 - The registry stores the child's Seal, so an agent cannot re-sign its session with wider claims.
 - Revoking an agent's session or key also stops its descendants.
 - Proof of possession covers the method, path, passport and time. A client

@@ -36,6 +36,20 @@ export class BudgetStore {
     this.open(childId, budget, exp);
   }
 
+  /** Close an expired slice: the parent keeps only what was spent and gets the rest back. */
+  close(parentId, id) {
+    const a = this.accounts.get(id);
+    const slice = this.accounts.get(parentId)?.children.get(id);
+    if (a && slice) {
+      for (const f of SPENDABLE) {
+        let spent = a.used[f] ?? 0;
+        for (const c of a.children.values()) spent += c.budget[f];
+        slice.budget[f] = spent;
+      }
+    }
+    this.accounts.delete(id);
+  }
+
   /** Charge observed usage. Returns the fields that went over the slice. */
   charge(id, usage) {
     const a = this.accounts.get(id);

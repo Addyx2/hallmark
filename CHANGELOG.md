@@ -17,6 +17,12 @@ Versions are **SDK** versions. The protocol remains **draft v1** and is not rati
 
 ### Added
 
+- `apps/control`: two interfaces on the gateway. Vendors see who is responsible for
+  each visiting agent, block agents, open or close actions and check evidence.
+  Operators approve root agents, add agents below them, approve requests and stop
+  agents. Sample identities, no sign-in, state in memory.
+- Root approval: the root agent signs every request made by an agent below it.
+  The gateway requires it by default.
 - `packages/gateway`: traces an agent to the human who authorized it. Attestation
   resolution, lineage L1–L13, parent-signed spawn authorization, disjoint budgets,
   request-bound proof of possession, signed revocation that also stops descendants,

@@ -1,0 +1,14 @@
+{
+  "name": "@pascaal/control-preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Working vendor and agent-operator interfaces on the Hallmark gateway, with sample identities",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/control.test.mjs"
+  },
+  "dependencies": { "@pascaal/gateway": "0.1.0", "@pascaal/hallmark": "0.1.0" },
+  "engines": { "node": ">=18" },
+  "license": "Apache-2.0"
+}

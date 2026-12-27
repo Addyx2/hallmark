@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { jwsSign, jwsParse, seal, jkt, kid } from '@pascaal/hallmark';
 import {
-  PASSPORT_TYP, ATTESTATION_TYP, SPAWN_TYP, POP_TYP,
+  PASSPORT_TYP, ATTESTATION_TYP, SPAWN_TYP, POP_TYP, APPROVAL_TYP,
   assertPassport, assertAttestation, checkStructure, checkNarrowing, checkParentLink,
 } from './lineage.js';
 
@@ -80,6 +80,15 @@ export function spawnPassport(o) {
     ch: seal(jwsParse(jws).signingInput), jkt: jkt(o.agentKey),
   });
   return { passport: jws, authorization };
+}
+
+/** The root agent approves one request by an agent below it. Send as X-Hallmark-Root-Approval. */
+export function approveRequest({ rootKey, passport: jws, method, path, now = nowSec() }) {
+  const { payload: c, signingInput } = jwsParse(jws);
+  if (!(c.hlm?.ln?.length > 1)) throw new TypeError('only delegated agents need root approval');
+  return sign(rootKey, APPROVAL_TYP, {
+    iss: c.hlm.ln[1].sid, sub: c.sub, ph: seal(signingInput), htm: method.toUpperCase(), htp: path, iat: now,
+  });
 }
 
 /** Bind a passport to one method and path. Send as X-Hallmark-PoP. */

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { jwsParse, jwsSign, jkt, kid } from '@pascaal/hallmark';
 import {
   Gateway, RevocationStore, signRevocation, AuditLog, verifyEntries, verifyCheckpoint, verifyProvenance,
-  issueAttestation, issueRootPassport, spawnPassport, provePossession, PASSPORT_TYP,
+  issueAttestation, issueRootPassport, spawnPassport, approveRequest, provePossession, PASSPORT_TYP,
 } from '../src/index.js';
 import { merkleRoot, merkleProof, verifyMerkleProof } from '../src/audit.js';
 
@@ -54,6 +54,7 @@ function world(o = {}) {
   });
   return w;
 }
+const ok = (w, passport, req = pay) => ({ ...req, approvalJws: approveRequest({ rootKey: w.root.priv, passport, now: w.now, ...req }) });
 const reg = (w) => { const p = w.rootPass(); w.gw.registerRoot(p, w.root.pub); return p; };
 const pay = { method: 'POST', path: '/pay' };
 /** Re-sign altered claims, as a dishonest holder of the key could. */
@@ -67,7 +68,7 @@ test('a delegated agent traces to its human, online and offline', () => {
   const p = reg(w);
   const s = w.spawn(p);
   const id = w.gw.registerSpawn({ parent: p, ...s, key: w.child.pub });
-  const r = w.gw.verify(s.passport, pay);
+  const r = w.gw.verify(s.passport, ok(w, s.passport));
   assert.deepEqual([r.human.sub, r.level, r.capability, r.claims.hlm.depth], ['usr_1', '1D', 'pay', 2]);
   const report = verifyProvenance(JSON.parse(JSON.stringify(w.gw.exportProvenance(id))), { idpKeys: [w.idp.pub], auditKeys: [w.auditKey.pub], tenant: 'acme' });
   assert.equal(report.level, '2');
@@ -128,7 +129,7 @@ test('a registered agent cannot re-sign its session with wider powers', () => {
   const s = w.spawn(p);
   w.gw.registerSpawn({ parent: p, ...s, key: w.child.pub });
   const wide = forge(w.child.priv, s.passport, (c) => { c.hlm.caps = ['pay', 'read']; });
-  assert.throws(() => w.gw.verify(wide, { method: 'GET', path: '/docs' }), code('HLM_4003'));
+  assert.throws(() => w.gw.verify(wide, ok(w, wide, { method: 'GET', path: '/docs' })), code('HLM_4003'));
 });
 
 test('budgets are disjoint from the human down', () => {
@@ -171,6 +172,37 @@ test('revocation is signed, moves forward only, and fails closed', () => {
   const q = reg(x);
   x.now += 31;
   assert.throws(() => x.gw.verify(q, pay), code('HLM_6004'));
+});
+
+test('the root agent must approve each request made below it', () => {
+  const attempt = (make, options) => {
+    const w = world();
+    Object.assign(w.gw, options);
+    const p = reg(w);
+    const s = w.spawn(p);
+    const id = w.gw.registerSpawn({ parent: p, ...s, key: w.child.pub });
+    const approvalJws = make(w, s.passport, p);
+    return { r: w.gw.verify(s.passport, { ...pay, approvalJws }), w, id };
+  };
+  const sign = (o = {}) => (w, passport) => approveRequest({ rootKey: w.root.priv, passport, now: w.now, ...pay, ...o });
+  const { r, w, id } = attempt(sign());
+  assert.ok(r.approvedBy);
+  const trust = { idpKeys: [w.idp.pub], auditKeys: [w.auditKey.pub] };
+  assert.equal(verifyProvenance(w.gw.exportProvenance(id), trust).receipts.at(-1).approvedBy, r.approvedBy);
+  assert.throws(() => attempt(() => undefined), code('HLM_3003'));
+  assert.throws(() => attempt(sign({ path: '/pay/more' })), code('HLM_4005'));
+  assert.throws(() => attempt(sign({ now: T - 31 })), code('HLM_4005'));
+  const old = world();
+  const p = reg(old);
+  const s = old.spawn(p, { ttl: 60 });
+  old.gw.registerSpawn({ parent: p, ...s, key: old.child.pub });
+  const stale = ok(old, s.passport);
+  old.now += 31;
+  old.gw.applyRevocation(old.manifest(2));
+  assert.throws(() => old.gw.verify(s.passport, stale), code('HLM_2001'));
+  assert.throws(() => attempt((x, passport) => approveRequest({ rootKey: x.child.priv, passport, now: T, ...pay })), code('HLM_4005'));
+  assert.throws(() => attempt((x, _, p) => approveRequest({ rootKey: x.root.priv, passport: x.spawn(p).passport, now: T, ...pay })), code('HLM_4005'));
+  attempt(() => undefined, { rootApproval: false });
 });
 
 test('revoking an ancestor stops the agents below it', () => {
@@ -273,6 +305,22 @@ test('middleware gates HTTP, charges usage once, and CLI verifies the evidence',
   assert.equal(JSON.parse(execFileSync(process.execPath, args(put('b.json', bundle)))).human.sub, 'usr_1');
   bundle.receipts[0].entry.ts += 1;
   assert.equal(spawnSync(process.execPath, args(put('bad.json', bundle))).status, 1);
+});
+
+test('an expired slice returns only what was not spent', () => {
+  const w = world();
+  const p = reg(w); // holds cost 10 of 100
+  const s = w.spawn(p); // holds cost 5 of 10
+  const child = w.gw.registerSpawn({ parent: p, ...s, key: w.child.pub });
+  w.gw.charge(child, { cost: 3 });
+  const at = jwsParse(w.at).payload.jti;
+  assert.equal(w.gw.budgets.remaining(at).cost, 90);
+  w.gw.inflight.add(child);
+  w.now += 61;
+  assert.equal(w.gw.prune(), 0, 'unsettled sessions and their parents are kept');
+  w.gw.inflight.clear();
+  assert.equal(w.gw.prune(), 2);
+  assert.equal(w.gw.budgets.remaining(at).cost, 97);
 });
 
 test('prune drops only what has expired', () => {

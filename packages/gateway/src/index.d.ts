@@ -24,13 +24,14 @@ export interface ProvenanceReport {
 }
 export interface Verification {
   claims: any; seal: string; keyThumbprint: string; jwk: Jwk; human: Human; level: '1D' | '1P';
-  policy: Policy; capability?: string; degradedRevocation: boolean; remaining?: Required<Usage>;
+  approvedBy?: string; policy: Policy; capability?: string; degradedRevocation: boolean; remaining?: Required<Usage>;
 }
 
 export declare const PASSPORT_TYP: string;
 export declare const ATTESTATION_TYP: string;
 export declare const SPAWN_TYP: string;
 export declare const POP_TYP: string;
+export declare const APPROVAL_TYP: string;
 export declare const CHECKPOINT_TYP: string;
 
 export declare class RevocationStore {
@@ -51,6 +52,8 @@ export declare function verifyCheckpoint(jws: string, publicKeys: Jwk[], entries
 
 export interface GatewayOptions {
   tenant: string; audience: string; idpKeys: Jwk[]; policies: Policy[]; revocation: RevocationStore;
+  /** Require the root agent's signature on every delegated request. Default true. */
+  rootApproval?: boolean;
   audit?: AuditLog; requiredAmr?: string[]; maxRevocationStalenessSec?: number; clock?: () => number;
 }
 export declare class Gateway {
@@ -58,7 +61,7 @@ export declare class Gateway {
   registerAttestation(jws: string): string;
   registerRoot(jws: string, key: Jwk): string;
   registerSpawn(o: { parent: string; passport: string; authorization: string; key: Jwk }): string;
-  verify(jws: string, o: { method: string; path: string; tlsCertJkt?: string; popJws?: string }): Verification;
+  verify(jws: string, o: { method: string; path: string; tlsCertJkt?: string; popJws?: string; approvalJws?: string }): Verification;
   charge(session: string, usage: Usage): { remaining?: Required<Usage>; over: string[] };
   applyRevocation(manifest: RevocationManifest): void;
   exportProvenance(session: string): ProvenanceBundle;
@@ -78,4 +81,5 @@ export declare function issueAttestation(o: {
 }): string;
 export declare function issueRootPassport(o: PassportOptions & { attestation: string }): string;
 export declare function spawnPassport(o: PassportOptions & { parent: string; parentKey: Jwk }): { passport: string; authorization: string };
+export declare function approveRequest(o: { rootKey: Jwk; passport: string; method: string; path: string; now?: number }): string;
 export declare function provePossession(o: { key: Jwk; passport: string; method: string; path: string; now?: number }): string;

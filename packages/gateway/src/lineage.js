@@ -6,6 +6,7 @@ import { jwsVerify, seal, HallmarkError, BUDGET_FIELDS } from '@pascaal/hallmark
 export const PASSPORT_TYP = 'hallmark+agent-passport';
 export const ATTESTATION_TYP = 'hallmark+root-attestation';
 export const SPAWN_TYP = 'hallmark+spawn-authorization';
+export const APPROVAL_TYP = 'hallmark+root-approval';
 export const POP_TYP = 'hallmark-pop+jws';
 export const POP_MAX_AGE_SEC = 30;
 
@@ -185,6 +186,20 @@ function checkPop(ctx, c, passportSeal, opts) {
   }
 }
 
+/**
+ * The root agent's signed consent to one request by an agent below it.
+ * `keyFor` resolves a kid; `at` names the only key the human accepted as root.
+ */
+export function checkRootApproval(jws, keyFor, at, c, passportSeal, { method, path }) {
+  if (!jws) fail('HLM_3003', 'parent_required', 'the root agent has not approved this request');
+  const { payload: a, keyThumbprint } = jwsVerify(jws, APPROVAL_TYP, keyFor);
+  if (keyThumbprint !== at.claims.cnf.jkt || a.iss !== c.hlm.ln[1].sid || a.sub !== c.sub || a.ph !== passportSeal
+      || a.htm !== method?.toUpperCase() || a.htp !== path || !isInt(a.iat) || a.iat < c.nbf - 30 || a.iat >= c.exp) {
+    fail('HLM_4005', 'lineage_issuer_mismatch', 'root approval is not for this agent, passport and request');
+  }
+  return a;
+}
+
 /** Walk registered spawns from leaf to root (§8.5). Returns the root signing key. */
 function anchor(ctx, c, ownSeal) {
   let sid = c.sub;
@@ -210,7 +225,7 @@ function anchor(ctx, c, ownSeal) {
 
 /**
  * Verify one passport in the normative §16 order.
- * opts: { method, path, tlsCertJkt, popJws, parentJws, purpose }
+ * opts: { method, path, tlsCertJkt, popJws, approvalJws, parentJws, purpose }
  * purpose 'spawn' skips replay and route checks, and lets registerSpawn supply
  * the parent link instead of an edge that does not exist yet.
  */
@@ -248,6 +263,11 @@ export function verifyLineage(jws, ctx, opts = {}) {
   }
   if (!opts.unregistered) {
     checkAttestationLink(c, at, c.hlm.depth === 1 ? parsed.keyThumbprint : anchor(ctx, c, ownSeal));
+  }
+  if (ctx.rootApproval && c.hlm.depth > 1 && opts.purpose !== 'spawn') {
+    const a = checkRootApproval(opts.approvalJws, (k) => ctx.keys.get(k), at, c, ownSeal, opts);
+    if (Math.abs(ctx.now - a.iat) > POP_MAX_AGE_SEC) fail('HLM_2001', 'expired', 'root approval is too old');
+    result.approvedBy = a.iss;
   }
   if (c.hlm.depth === 1) checkNarrowing(c, at.claims, at.claims.hlm.agent.caps);
   if (c.hlm.depth > Math.min(ctx.maxDepth, policy.maxDepth)) fail('HLM_5004', 'budget_depth_exceeded', `depth=${c.hlm.depth}`);

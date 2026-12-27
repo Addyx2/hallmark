@@ -41,6 +41,7 @@ inherit the same lineage rather than invent a second identity system.
 | [`packages/barricade/`](packages/barricade/) | Provider-side enforcement middleware (`@pascaal/barricade`) |
 | [`packages/gateway/`](packages/gateway/) | Lineage gateway: provenance, signed revocation, audit log (`@pascaal/gateway`, draft, unpublished) |
 | [`examples/provider-demo/`](examples/provider-demo/) | Runnable Freeroam → Barricade demo with a local control-room dashboard |
+| [`apps/control/`](apps/control/) | Working vendor and agent-operator interfaces on the gateway, with sample identities |
 | [`apps/console/`](apps/console/) | A developer console with organizations, roles, projects, scoped keys, agents, grants, traffic, receipts, usage and agent-readable docs — UI preview with mocked data |
 | [`docs/product-architecture.md`](docs/product-architecture.md) | Target architecture for the hosted Pascaal Console |
 | [`docs/quickstart.md`](docs/quickstart.md) | Provider setup, framework snippets and verification scope |
@@ -71,10 +72,11 @@ integration. [`PRODUCT.md`](PRODUCT.md) defines the buyer and the 15-minute MVP;
 npm install               # at the repo root; links the workspace packages
 npm run test:all
 npm run start --workspace @pascaal/provider-demo
+npm run start:control     # vendor and agent-operator interfaces at http://127.0.0.1:4330/
 npm run start:console     # console UI preview at http://127.0.0.1:4320/
 ```
 
-`npm run test:all` runs the workspace suites for packages, demo/dashboard, console UI and landing site; core smoke (6) runs separately via its workspace. The spec suite stays separate with 38 vectors.
+`npm run test:all` runs the workspace suites for packages, demo/dashboard, console UI, landing site and control interfaces; core smoke (6) runs separately via its workspace. The spec suite stays separate with 38 vectors.
 
 `packages/hallmark-core/src/index.js` is a semantic copy of
 `spec/test-vectors/hallmark-ref.mjs`; only the header changed. Full conformance

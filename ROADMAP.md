@@ -66,6 +66,12 @@ has no accounts, no persistence, no hosted registry, no key custody and no
 billing. The hosted `apps/leash` and `apps/trackline` product is still later
 work, gated on the Phase 3 managed trust service.
 
+## Control interfaces note
+
+`apps/control/` runs the vendor and agent-operator interfaces against the real
+gateway. It has no sign-in, uses a sample identity provider and keeps state in
+memory, so Phase 4 is not complete.
+
 ## Phase 5 note
 
 Do not call Hallmark ratified until spec §21 is closed. Until then every badge

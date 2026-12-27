@@ -35,6 +35,7 @@ export class Gateway {
     this.policies = new Map(o.policies.map((p) => [`${p.id}@${p.v}`, p]));
     this.revocation = o.revocation;
     this.audit = o.audit ?? new AuditLog({ tenant: o.tenant });
+    this.rootApproval = o.rootApproval ?? true;
     this.requiredAmr = o.requiredAmr ?? ['user_presence'];
     this.maxRevocationStalenessSec = o.maxRevocationStalenessSec ?? 30;
     this.clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
@@ -43,6 +44,7 @@ export class Gateway {
     this.keys = new Map();
     this.attestations = new Map();
     this.edges = new Map();
+    this.inflight = new Set(); // sessions whose usage is not settled yet
     this.evidence = new Map(); // session -> { passport, key, authorization?, parent?, attestation, exp }
   }
 
@@ -50,7 +52,7 @@ export class Gateway {
     return {
       now: this.clock(), tenant: this.tenant, audience: this.audience, keys: this.keys, policies: this.policies,
       attestations: this.attestations, edges: this.edges, replay: this.replay, revocation: this.revocation.current,
-      maxTtlSec: 300, maxDepth: 16, maxPassportBytes: 4096,
+      maxTtlSec: 300, maxDepth: 16, maxPassportBytes: 4096, rootApproval: this.rootApproval,
       maxRevocationStalenessSec: this.maxRevocationStalenessSec, onAuthenticated,
     };
   }
@@ -159,10 +161,11 @@ export class Gateway {
   }
 
   /** Verify one request. Throws HallmarkError on refusal; both outcomes are recorded. */
-  verify(jws, { method, path, tlsCertJkt, popJws } = {}) {
+  verify(jws, { method, path, tlsCertJkt, popJws, approvalJws } = {}) {
     if (!method || !path) throw new TypeError('method and path are required');
     return this.record('passport', { method: method.toUpperCase(), path: path.split('?')[0] }, (seen) => {
-      const r = verifyLineage(jws, this.context(seen), { method, path: path.split('?')[0], tlsCertJkt, popJws });
+      const r = verifyLineage(jws, this.context(seen), { method, path: path.split('?')[0], tlsCertJkt, popJws, approvalJws });
+      if (r.approvedBy) r.event = { approval: approvalJws, approvedBy: r.approvedBy };
       const id = r.claims.sub;
       if (this.evidence.get(id)?.passport !== jws) fail('HLM_4011', 'edge_unregistered', 'session is not registered');
       r.remaining = this.budgets.remaining(id);
@@ -203,12 +206,20 @@ export class Gateway {
     return bundle;
   }
 
-  /** Drop expired sessions and approvals. Export any evidence you must keep first. */
+  /**
+   * Drop expired sessions and approvals, returning unspent slices to the parent.
+   * Export any evidence you must keep first, and charge usage before calling this;
+   * sessions still being served by the middleware are left alone.
+   */
   prune(now = this.clock()) {
+    const held = new Set();
+    for (const s of this.inflight) for (let id = s; id && !held.has(id); id = this.evidence.get(id)?.parent) held.add(id);
     let removed = 0;
-    for (const [id, e] of this.evidence) {
-      if (e.exp > now) continue;
-      this.evidence.delete(id); this.edges.delete(id); this.budgets.accounts.delete(id);
+    // Children are always registered after their parent, so newest first closes leaves first.
+    for (const [id, e] of [...this.evidence].reverse()) {
+      if (e.exp > now || held.has(id)) continue;
+      this.budgets.close(e.parent ?? e.attestation, id);
+      this.evidence.delete(id); this.edges.delete(id);
       removed++;
     }
     const live = new Set([...this.evidence.values()].map((e) => kid(e.key)));
@@ -229,9 +240,11 @@ export class Gateway {
       try {
         const found = extractPassport(req.headers);
         const pop = req.headers['x-hallmark-pop'];
+        const approval = req.headers['x-hallmark-root-approval'];
         result = this.verify(found.present ? found.jws : undefined, {
           method: req.method, path: req.originalUrl ?? req.url, tlsCertJkt: certThumbprint?.(req),
           popJws: typeof pop === 'string' ? pop : undefined,
+          approvalJws: typeof approval === 'string' ? approval : undefined,
         });
       } catch (e) {
         const known = e instanceof HallmarkError;
@@ -249,11 +262,13 @@ export class Gateway {
         session, human: result.human, depth: result.claims.hlm.depth, spid: result.claims.hlm.spid,
         capability: result.capability, level: result.level, remaining: result.remaining,
       };
+      this.inflight.add(session);
       let charged = false;
       const settle = () => {
         if (charged) return;
         charged = true;
         try { this.charge(session, { req: 1, ...req.hallmarkUsage }); } catch (e) { onError?.(e); }
+        this.inflight.delete(session);
       };
       res.once('finish', settle);
       res.once('close', settle);
