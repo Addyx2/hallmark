@@ -7,8 +7,20 @@ Versions are **SDK** versions. The protocol remains **draft v1** and is not rati
 
 ## [Unreleased]
 
+### Fixed
+
+- Reference verifier: enforces attestation expiry, limits the root agent to the
+  attested capabilities and budget, and no longer crashes on a valid PoP JWS.
+- Barricade: replay and budget state now persist across requests by default, and
+  alternate path spellings no longer skip a gated surface.
+- `budget_overlap` maps to HTTP 403, as the spec states.
+
 ### Added
 
+- `packages/gateway`: traces an agent to the human who authorized it. Attestation
+  resolution, lineage L1–L13, parent-signed spawn authorization, disjoint budgets,
+  request-bound proof of possession, signed revocation that also stops descendants,
+  a hash-chained audit log with signed checkpoints, and offline evidence checking.
 - `packages/freeroam`: observe-only attribution middleware. Reads
   `Authorization: Hallmark <jws>` and `X-Hallmark-*` headers, verifies JWS and
   basic passport claims with local pinned keys, and emits PII-redacted events.

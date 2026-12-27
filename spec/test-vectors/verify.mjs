@@ -545,7 +545,7 @@ export function verifyPassport(jws, ctx, opts = {}) {
       }
     } else if (opts.requestJws) {
       const pop = jwsVerify(opts.requestJws, 'hallmark-pop+jws', (k) => (k === parsed.header.kid ? parsed.jwk : undefined));
-      if (pop.claims.jkt !== wantJkt) HallmarkError.fail('HLM_8002', 'pop_key_mismatch', 'PoP assertion bound to another key');
+      if (pop.payload.jkt !== wantJkt || pop.keyThumbprint !== wantJkt) HallmarkError.fail('HLM_8002', 'pop_key_mismatch', 'PoP assertion bound to another key');
     } else {
       HallmarkError.fail('HLM_8001', 'pop_missing', 'cnf present but no proof of possession supplied');
     }
@@ -560,6 +560,9 @@ export function verifyPassport(jws, ctx, opts = {}) {
   }
   if (rev.isAttestationRevoked(claims.hlm.root.at)) {
     HallmarkError.fail('HLM_6003', 'attestation_revoked', claims.hlm.root.at);
+  }
+  if (now >= at.claims.exp || now < at.claims.nbf) {
+    HallmarkError.fail('HLM_2001', 'expired', 'root attestation is not live');
   }
   if (at.claims.hlm.tid !== claims.hlm.tid) {
     HallmarkError.fail('HLM_4007', 'lineage_tenant_mixed', 'attestation tenant differs from passport tenant');
@@ -582,6 +585,15 @@ export function verifyPassport(jws, ctx, opts = {}) {
   const anchored = claims.hlm.depth > 1 ? ctx.edges.anchor(claims) : { rootSignerJkt: parsed.keyThumbprint };
   if (at.claims.cnf?.jkt !== anchored.rootSignerJkt) {
     HallmarkError.fail('HLM_4002', 'lineage_root_mismatch', 'attestation cnf.jkt does not bind the chain root signer key');
+  }
+
+  // L10, L12 at the root -- the root agent may not exceed what the human granted.
+  if (claims.hlm.depth === 1) {
+    for (const c of claims.hlm.caps) if (!at.claims.hlm.agent.caps.includes(c)) {
+      HallmarkError.fail('HLM_4012', 'profile_not_narrowed', `capability ${c} not granted by the attestation`);
+    }
+    const sub = budgetSubset(claims.hlm.budget, at.claims.hlm.budget);
+    if (!sub.ok) HallmarkError.fail('HLM_5001', 'budget_inflated', `${sub.field}: ${sub.child} > attested ${sub.parent}`);
   }
 
   if (claims.hlm.depth > ctx.maxDepth || claims.hlm.depth > policy.maxDepth) {

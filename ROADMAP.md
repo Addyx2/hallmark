@@ -40,7 +40,8 @@ Keys are pinned locally and never discovered by URL or remote lookup. See
 
 This phase is a **draft product harness**, not L2 conformance. Lineage anchoring,
 attestation resolution, PoP, signed revocation manifests and a chained audit log
-remain outside these packages. Stale revocation is rejected by strict profiles;
+remain outside these packages; `packages/gateway` now implements them for a single
+process. Durable shared state and hosted minting remain Phase 3 work. Stale revocation is rejected by strict profiles;
 lower-risk profiles may degrade only with an alert. Do not call the middleware
 ratified or production-ready.
 

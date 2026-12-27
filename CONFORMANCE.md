@@ -44,8 +44,9 @@ Following spec §18.1, with L0 added for the primitive layer:
 | L4 | Full zero-trust claim | L3 + mTLS/decoy enforcement, proof of possession and audit export |
 
 L3 is the floor for product enforcement claims; L4 is what supports a
-zero-trust claim. The provider packages in this repository are a draft harness,
-not an L3 gateway.
+zero-trust claim. Freeroam and Barricade are a draft harness, not an L3 gateway.
+`packages/gateway` implements the L3 checks and runs all 38 vectors in its own
+tests, but no conformance claim is published for it.
 
 ## How to claim L3 (full gateway/product enforcement)
 
@@ -89,4 +90,5 @@ The Phase 2 provider packages (`@pascaal/freeroam`, `@pascaal/barricade`) are a
 primitives and pinned error codes, but do not implement the full §16 sequence:
 lineage anchoring, attestation resolution, PoP, signed revocation manifests and
 a chained audit log are still outside them. Describe them as “built on Hallmark
-v1 primitives”, never as “v1-draft conformant gateway”.
+v1 primitives”, never as “v1-draft conformant gateway”. `@pascaal/gateway` covers
+those steps separately; see its README for its limits.

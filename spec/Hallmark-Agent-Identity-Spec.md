@@ -448,6 +448,9 @@ All are checked at spawn time. Structural ones are re-checked at request time.
 | L12 | `caps ⊆ parent.caps` | No capability escalation. |
 | L13 | No `sid` appears twice in `ln` | Forces a tree. One human authorization cannot fan out into two independent chains. |
 
+For a depth-1 passport the attestation takes the place of the parent for `L10` and
+`L12`: its capabilities and budget **MUST NOT** exceed those the human attested.
+
 ### 8.3 Spawn algorithm (issuer side)
 
 ```
@@ -834,7 +837,7 @@ checks reject the common cases first.
 | 7 | **V4** | `aud` contains this gateway; `hlm.tid` matches | HLM_3001 / HLM_3002 |
 | 8 | **V6** | `jti` unseen; `sqn` above the window floor | HLM_2004 / HLM_2005 |
 | 9 | **V10** | Proof of possession if `cnf` present | HLM_8001 / HLM_8002 |
-| 10 | **V5** | Attestation known, not revoked, seal matches `root.h`, `cnf.jkt` binds the chain root signer, tenant and `azp` agree | HLM_4002 / HLM_6003 / HLM_4006 |
+| 10 | **V5** | Attestation known, within its validity window, not revoked, seal matches `root.h`, `cnf.jkt` binds the chain root signer, tenant and `azp` agree | HLM_4002 / HLM_2001 / HLM_6003 / HLM_4006 |
 | 11 | **V7** | Lineage: L1–L13, plus §8.5 edge walk | HLM_4xxx |
 | 12 | — | `depth ≤ min(maxDepth, policy.maxDepth)` | HLM_5004 |
 | 13 | **V9** | Route authorized by ≥1 held capability; budget available | HLM_5002 / HLM_7001 / HLM_7002 |

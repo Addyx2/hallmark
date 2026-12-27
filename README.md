@@ -39,6 +39,7 @@ inherit the same lineage rather than invent a second identity system.
 | [`packages/hallmark-core/`](packages/hallmark-core/) | Workspace package for v1 primitives (`@pascaal/hallmark`, draft, unpublished) |
 | [`packages/freeroam/`](packages/freeroam/) | Observe-only attribution middleware (`@pascaal/freeroam`) |
 | [`packages/barricade/`](packages/barricade/) | Provider-side enforcement middleware (`@pascaal/barricade`) |
+| [`packages/gateway/`](packages/gateway/) | Lineage gateway: provenance, signed revocation, audit log (`@pascaal/gateway`, draft, unpublished) |
 | [`examples/provider-demo/`](examples/provider-demo/) | Runnable Freeroam → Barricade demo with a local control-room dashboard |
 | [`apps/console/`](apps/console/) | A developer console with organizations, roles, projects, scoped keys, agents, grants, traffic, receipts, usage and agent-readable docs — UI preview with mocked data |
 | [`docs/product-architecture.md`](docs/product-architecture.md) | Target architecture for the hosted Pascaal Console |

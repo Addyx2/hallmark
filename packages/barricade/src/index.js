@@ -97,10 +97,27 @@ export function loadPolicy(jws, resolveKey) {
   return { ...assertPolicy(verified.payload), jws, keyThumbprint: verified.keyThumbprint };
 }
 
+/**
+ * Reduce a path to the form a permissive router would match: decoded, with
+ * duplicate slashes and dot segments resolved, case-folded. Used only to decide
+ * whether a surface is gated, so alternate spellings cannot skip the gate.
+ */
+function surfacePath(raw) {
+  let path = raw;
+  try { path = decodeURIComponent(raw); } catch { /* keep the raw spelling */ }
+  const out = [];
+  for (const part of path.replace(/\\/g, '/').split('/')) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return `/${out.join('/')}${path.endsWith('/') && out.length ? '/' : ''}`.toLowerCase();
+}
+
 /** Longest-prefix-first surface match; no implicit fallback to a wider surface. */
-export function matchSurface(policy, method, path) {
+export function matchSurface(policy, method, rawPath) {
+  const path = surfacePath(rawPath);
   const candidates = policy.surfaces
-    .filter((surface) => surface.methods.includes(method) && isPrefixMatch(path, surface.pathPrefixes));
+    .filter((surface) => surface.methods.includes(method) && isPrefixMatch(path, surface.pathPrefixes.map((p) => p.toLowerCase())));
   candidates.sort((a, b) =>
     Math.max(...b.pathPrefixes.map((p) => p.length)) - Math.max(...a.pathPrefixes.map((p) => p.length)));
   return candidates[0];
@@ -372,8 +389,17 @@ export function attachUsageCharge(req, res, options = {}) {
   });
 }
 
+/** Replay and budget state must outlive a single request. */
+function withState(options) {
+  return Object.assign(options, {
+    replay: options.replay || new ReplayCache(),
+    ledger: options.ledger || new BudgetLedger(),
+  });
+}
+
 /** Express / Next.js Pages Router compatible middleware `(req, res, next)`. */
-export function barricade(options = {}) {
+export function barricade(input = {}) {
+  const options = withState(input);
   const { onEvent } = options;
   const middleware = (req, res, next) => {
     const result = evaluateBarricade(req, options);
@@ -408,7 +434,8 @@ export function barricade(options = {}) {
 }
 
 /** Fastify `onRequest` hook. Denials use Fastify's reply API. */
-export function fastifyBarricade(options = {}) {
+export function fastifyBarricade(input = {}) {
+  const options = withState(input);
   const { onEvent } = options;
   return async function fastifyHook(request, reply) {
     const req = {
