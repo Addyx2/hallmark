@@ -245,7 +245,7 @@ test('a vendor and an agent user are separate accounts, each with its own page a
   const as = { cookie: vendor.cookie };
   await h.post('/api/vendor/samples', {}, as);
   const s = await h.get('/api/vendor', as);
-  assert.ok(s.agents.length === 3 && s.agents.every((a) => a.person === 'person_sample'), 'the vendor does not answer for its visitors');
+  assert.ok(s.users.length && s.users.every((u) => u.kind !== 'user' || /^person_sample/.test(u.id)), 'the vendor does not answer for its visitors');
 });
 
 test('accounts saved before there were types become agent users and keep everything', async (t) => {

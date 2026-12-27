@@ -6,7 +6,7 @@
   "description": "Working vendor and agent-operator interfaces on the Hallmark gateway, with sign-in and saved workspaces",
   "scripts": {
     "start": "node server.mjs --preview",
-    "test": "node --test test/control.test.mjs test/connect.test.mjs test/accounts.test.mjs"
+    "test": "node --test test/control.test.mjs test/connect.test.mjs test/accounts.test.mjs test/security.test.mjs"
   },
   "dependencies": {
     "@pascaal/barricade": "0.1.0",

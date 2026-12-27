@@ -119,6 +119,40 @@ section > .list, section > .empty { margin-top: 12px; }
 .walls .item { padding: 20px 0; }
 .walls .what { font-size: 17px; }
 
+/* Security map: a square for each agent, like the squares of the icon. */
+.tile { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 0; font-size: 16px; font-weight: 650; line-height: 1; }
+i.tile { width: 14px; height: 14px; font-style: normal; }
+.tile.strong { background: var(--green); } .tile.good { background: #8cc7a6; } .tile.basic { background: #d5d3cb; }
+.tile.watch { background: #f2b63c; } .tile.risk { background: var(--red); color: #fff; }
+.tile.stopped { background: var(--paper); border-color: #85827a; color: var(--muted); }
+button.tile:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+button.tile:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.tile.dim { opacity: .16; }
+.tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.level { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.note strong .level { display: flex; margin-bottom: 4px; }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-bottom: 32px; }
+.levels button { display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: none; text-align: left; }
+.levels button:hover { border-color: var(--ink); }
+.levels button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.levels button > span { display: flex; justify-content: space-between; font-weight: 550; }
+.levels small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; line-height: 1.35; }
+.map { border-top: 1px solid var(--line-strong); margin-bottom: 14px; }
+.map li { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 12px 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.map .what { font-weight: 550; overflow-wrap: anywhere; }
+
+/* Freeroam analytics */
+.range { margin-bottom: 20px; }
+.heat td { min-width: 58px; padding: 0; height: 48px; border: 2px solid var(--paper); text-align: center; font-variant-numeric: tabular-nums; }
+.heat thead th:not(:first-child) { text-align: center; padding-right: 0; }
+.heat .h0 { background: var(--wash); color: var(--muted); } .heat .h1 { background: #dbe7fb; } .heat .h2 { background: #a9c7f6; }
+.heat .h3 { background: #6fa1f0; } .heat .h4 { background: #0450c8; color: #fff; }
+.heat td:last-child { text-align: center; }
+.heat .sum { font-weight: 550; }
+.plain td:last-child, .plain th:last-child { text-align: left; }
+.bars .known, .card .legend i.known { background: var(--blue); }
+.bars .unknown, .card .legend i.unknown { background: var(--line-strong); }
+
 .trackline { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 40px; align-items: start; }
 .picker { border-top: 1px solid var(--line); }
 .picker button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 9px 12px 9px calc(12px + var(--in) * 16px); border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; overflow-wrap: anywhere; }
@@ -273,6 +307,8 @@ dialog.panel { width: min(480px, 100vw); max-width: none; height: 100dvh; max-he
   .item .side { justify-content: flex-start; }
   .node { padding-left: calc(var(--in) * 14px); }
   .facts { grid-template-columns: 100px minmax(0, 1fr); }
+  .map li { grid-template-columns: minmax(0, 1fr) auto; }
+  .map .tiles { grid-row: 2; grid-column: 1 / -1; }
   .front a { grid-template-columns: minmax(0, 1fr) auto; }
   .front .name { grid-row: 1 / 3; }
   .front .state { justify-content: flex-end; }

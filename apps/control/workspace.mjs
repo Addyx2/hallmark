@@ -17,6 +17,7 @@ import { sealFile, checkSeal } from '@pascaal/seal';
 import { signRequest, verifyRequest, createDirectory, contentDigest, DIRECTORY_PATH, SignatureProblem } from '@pascaal/webbotauth';
 import { createMcp } from './mcp.mjs';
 import { createTools } from './tools.mjs';
+import { LEVELS, WINDOW, levelOf, outsiderLevel } from './security.mjs';
 
 const TENANT = 'sample-service';
 const AUTHORITY = 'service.example';
@@ -39,6 +40,23 @@ const PLACES = {
   delete: { name: 'Delete data', label: 'Delete data', kind: 'MCP tool', method: 'POST', path: '/service/delete', mode: 'barricade', responsible: true, signed: true },
 };
 const KINDS = ['Web page', 'API', 'MCP tool'];
+// Made-up agent users for a vendor to look at. Their requests cross the real gate.
+const SAMPLE_USERS = [
+  ['person_sample_2', [
+    ['Trip planner', ['pages', 'docs', 'search', 'records', 'payments'], [['pages'], ['search'], ['payments', 60_00]]],
+    ['Price checker', ['pages', 'search'], [['pages'], ['search'], ['search']]],
+    ['Booking agent', ['search', 'records', 'payments'], [['search'], ['records'], ['payments', 95_00]]],
+    ['Itinerary agent', ['pages', 'records'], [['pages'], ['records']]],
+  ]],
+  ['person_sample_3', [
+    ['Shopping assistant', ['pages', 'search', 'payments'], [['search'], ['payments', 24_00]]],
+    ['Basket agent', ['pages', 'payments'], [['pages'], ['payments', 300_00]]],
+  ]],
+  ['person_sample_4', [
+    ['Reading agent', ['pages', 'docs', 'search'], [['pages'], ['docs'], ['docs']]],
+    ['Summary agent', ['docs'], [['docs']]],
+  ]],
+];
 // Outside providers whose published keys a vendor can choose to recognise.
 const PROVIDERS = {
   'https://chatgpt.com': { name: 'ChatGPT', on: true },
@@ -47,6 +65,7 @@ const PROVIDERS = {
 };
 // A request cut off by a restart may have gone through, so it still counts as spent.
 const SPENT = ['admitted', 'sending', 'interrupted'];
+const USAGE_HOURS = 90 * 24;
 const BURST = { places: 4, seconds: 60 };
 
 const REASONS = {
@@ -177,6 +196,8 @@ export function createWorkspace({ base, person, store }) {
   };
   const providers = new Map(Object.entries(PROVIDERS).map(([origin, p]) => [origin, { ...p, on: meta.providers[origin] ?? p.on }]));
   const requests = saved.request.reverse();
+  const usage = new Map(saved.usage.map((u) => [u.id, u])); // visits an hour, kept after old visitors are forgotten
+  const blockedUsers = new Set(meta.blockedUsers); // agent users whose agents are all blocked
   let version = 0; // goes up with every change, so an idle page can skip the download
   let manifestAt = 0;
 
@@ -184,6 +205,7 @@ export function createWorkspace({ base, person, store }) {
   function save() {
     version++;
     meta.withdrawn = [...withdrawn];
+    meta.blockedUsers = [...blockedUsers];
     meta.providers = Object.fromEntries([...providers].map(([o, p]) => [o, p.on]));
     meta.size = audit.entries.length;
     meta.head = audit.entries.at(-1)?.hash;
@@ -191,13 +213,29 @@ export function createWorkspace({ base, person, store }) {
   }
   const keep = (r) => { version++; store.put('request', r.id, r); };
 
+  /** Count a visit that reached the vendor. The vendor's own tests are left out. */
+  function tally(r) {
+    if (r.test || !['observed', 'admitted', 'refused'].includes(r.outcome)) return;
+    const hour = Math.floor(r.at / 3600);
+    const who = r.agent ?? (r.label === 'Outside visitor' ? 'unknown' : `provider:${r.label}`);
+    const id = `${hour}|${r.action}|${who}`;
+    if (!usage.has(id)) {
+      for (const [old, u] of usage) if (u.hour <= hour - USAGE_HOURS) { usage.delete(old); store.drop('usage', old); }
+      usage.set(id, { id, hour, place: r.action, who, ...(r.agent ? { user: r.person } : {}), observed: 0, admitted: 0, refused: 0, identified: 0 });
+    }
+    const u = usage.get(id);
+    u[r.outcome]++;
+    if (r.identified) u.identified++;
+    store.put('usage', id, u);
+  }
+
   /** The signed stop list joins what operators stopped and what the vendor blocked. */
   function publishStops() {
     const list = [...agents.values()];
     const now = nowSec();
     gateway.applyRevocation(signRevocation(stopKey.priv, {
       v: gateway.revocation.version + 1, iat: now, exp: now + 60,
-      keys: list.filter((a) => a.stopped || a.blocked).map((a) => jkt(a.key.pub)),
+      keys: list.filter((a) => a.stopped || a.blocked || userBlocked(a)).map((a) => jkt(a.key.pub)),
       attestations: [...withdrawn],
     }));
     manifestAt = now;
@@ -205,7 +243,10 @@ export function createWorkspace({ base, person, store }) {
   const freshStops = () => { if (nowSec() - manifestAt > 10) publishStops(); };
 
   const lineage = (a) => (a.parent ? [...lineage(agents.get(a.parent)), a] : [a]);
-  const halted = (a) => lineage(a).find((x) => x.stopped || x.blocked);
+  /** The person who answers for an agent. Only a vendor's sample agents belong to anyone else. */
+  const answers = (a) => lineage(a)[0].person ?? person.id;
+  const userBlocked = (a) => blockedUsers.has(answers(a));
+  const halted = (a) => lineage(a).find((x) => x.stopped || x.blocked || userBlocked(x));
   const budget = (depth, cost) => ({ req: 1, tin: 0, tout: 0, cost, conc: 1, depth: MAX_DEPTH - depth, wid: 1 });
 
   const running = () => [...agents.values()].filter((a) => !a.removed);
@@ -222,7 +263,7 @@ export function createWorkspace({ base, person, store }) {
     need(amountOk(limit), 'Set a spending limit between £0 and £100,000.');
     if (a.attestationId) withdrawn.add(a.attestationId);
     a.attestation = issueAttestation({
-      idpKey: idp.priv, issuer: 'https://identity.sample/', human: person.id, audience: AUDIENCE, tenant: TENANT,
+      idpKey: idp.priv, issuer: 'https://identity.sample/', human: answers(a), audience: AUDIENCE, tenant: TENANT,
       agentKey: a.key.pub, spid: a.spid, name: a.name, caps, policy: { id: policy.id, v: policy.v },
       budget: { req: 1000, tin: 0, tout: 0, cost: limit, conc: 1000, depth: MAX_DEPTH, wid: 1 },
       amr: ['user_presence'], ttl: APPROVAL_SEC,
@@ -231,7 +272,7 @@ export function createWorkspace({ base, person, store }) {
     Object.assign(a, { limit, caps, imprintCaps: caps, imprintedAt: nowSec(), expiresAt: nowSec() + APPROVAL_SEC });
   }
 
-  function addAgent({ name, caps, parent, limit, via }) {
+  function addAgent({ name, caps, parent, limit, via }, owner) {
     need(typeof name === 'string' && name.trim() && name.trim().length <= 60, 'Give the agent a name of up to 60 characters.');
     const wanted = capsOk(caps);
     need(running().length < LIMIT.agents && agents.size < LIMIT.ever, `A workspace holds up to ${LIMIT.agents} agents at once.`);
@@ -252,9 +293,11 @@ export function createWorkspace({ base, person, store }) {
       // Deleting data waits for the person until they say otherwise.
       a.leash = { askPlaces: ['delete'], askAbove: 100_00, perHour: 60, maxAgents: 10 };
       a.via = via ?? 'mcp';
+      if (owner) a.person = owner;
       imprint(a, wanted, limit);
     }
     agents.set(id, a);
+    if (userBlocked(a)) publishStops();
     return a;
   }
 
@@ -390,10 +433,11 @@ export function createWorkspace({ base, person, store }) {
         : 'Freeroam recorded a visitor it could not identify, and let it through.';
       r.flags = flagsFor(r);
     }
-    if (/^HLM_700[12]$/.test(r.code) && places.get(r.action).mode === 'closed') r.reason = 'The vendor has closed this place to agents.';
+    if (/^HLM_700[12]$/.test(r.code) && places.get(r.action).mode === 'closed') { r.closed = true; r.reason = 'The vendor has closed this place to agents.'; }
     r.reason ??= r.code ? (REASONS[r.code] ?? 'The pass did not meet the gate’s rules.') : 'Every check passed.';
     if (entry) r.receipt = { seq: entry.seq, hash: entry.hash };
     r.decidedAt = nowSec();
+    if (entry) tally(r);
     keep(r);
     return r;
   }
@@ -414,6 +458,7 @@ export function createWorkspace({ base, person, store }) {
     const chain = lineage(agents.get(r.agent));
     const action = places.get(r.action);
     r.mode = action.mode;
+    r.signed = !!action.signed;
     for (const a of chain) {
       if (a.limit !== undefined && a.parent && spentBy(a, r) + r.amount > a.limit) throw new HallmarkError('GRANT_LIMIT', 'limit', a.name);
     }
@@ -443,7 +488,7 @@ export function createWorkspace({ base, person, store }) {
       ...(leash.askPlaces.includes(action) || (p.spends && leash.askAbove !== null && amount > leash.askAbove) ? ['person'] : []),
     ];
     const r = record({
-      agent, root: root.id, action, amount: p.spends ? amount : 0, person: person.id,
+      agent, root: root.id, action, amount: p.spends ? amount : 0, person: answers(a),
       chain: lineage(a).map(({ id, name }) => ({ id, name })), outcome: asks.length ? 'waiting' : 'sending', asks, waitsOn: asks[0], approvals: [],
     });
     return asks.length ? r : sendFor(r);
@@ -633,18 +678,56 @@ export function createWorkspace({ base, person, store }) {
     };
   }
 
+  /** Everyone who sends agents here, with the level each agent has reached. Those worth a look come first. */
+  function agentUsers(seen) {
+    const now = nowSec();
+    const groups = new Map();
+    const group = (id, kind) => { if (!groups.has(id)) groups.set(id, { id, kind, agents: [] }); return groups.get(id).agents; };
+    const facts = (visits) => ({
+      ...Object.fromEntries(['observed', 'admitted', 'refused'].map((o) => [o, visits.filter((v) => v.outcome === o).length])),
+      lastSeen: visits[0].at, places: [...new Set(visits.map((v) => places.get(v.action).name))],
+    });
+    const visitsBy = new Map();
+    for (const r of seen) {
+      if (r.outside) continue;
+      const key = r.test ? `test:${r.label}` : r.agent;
+      visitsBy.set(key, [...(visitsBy.get(key) ?? []), { ...r, signed: r.signed ?? places.get(r.action).signed, where: places.get(r.action).name }]);
+    }
+    for (const [key, visits] of visitsBy) {
+      const [r] = visits;
+      if (r.test) {
+        const verdict = r.mode === 'freeroam' ? outsiderLevel({ known: r.identified }) : levelOf({ visits }, now);
+        group('tests', 'test').push({ id: key.replace(/\W+/g, '_'), name: r.label, chain: [], ...facts(visits), ...verdict });
+        continue;
+      }
+      const a = agents.get(key);
+      const by = halted(a);
+      const stopped = a.removed ? 'Its owner removed it.' : userBlocked(a) ? 'You blocked every agent of this agent user.' : a.blocked ? 'You blocked it.'
+        : by?.blocked ? 'You blocked an agent above it.' : by ? 'Its owner paused it, or an agent above it.' : undefined;
+      group(r.person, 'user').push({ id: key, name: a.name, chain: r.chain, ...facts(visits), ...levelOf({ visits, stopped }, now), blocked: !!a.blocked, removed: !!a.removed });
+    }
+    const strangers = new Map();
+    for (const u of usage.values()) {
+      if (u.user || u.hour * 3600 < now - WINDOW) continue;
+      const v = strangers.get(u.who) ?? { observed: 0, admitted: 0, refused: 0, lastSeen: 0, places: [] };
+      for (const o of ['observed', 'admitted', 'refused']) v[o] += u[o];
+      v.lastSeen = Math.max(v.lastSeen, u.hour * 3600);
+      v.places = [...new Set([...v.places, places.get(u.place).name])];
+      strangers.set(u.who, v);
+    }
+    for (const [who, v] of strangers) {
+      const known = who.startsWith('provider:');
+      group('outside', 'outside').push({ id: who.replace(/\W+/g, '_'), name: known ? who.slice(9) : 'Unidentified visitors', chain: [], ...v, ...outsiderLevel({ known, refused: v.refused }) });
+    }
+    const rank = (a) => LEVELS.indexOf(a.level);
+    const kinds = ['user', 'outside', 'test'];
+    return [...groups.values()].map((g) => ({ ...g, blocked: blockedUsers.has(g.id), agents: g.agents.sort((a, b) => rank(a) - rank(b) || b.lastSeen - a.lastSeen) }))
+      .sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || rank(a.agents[0]) - rank(b.agents[0]) || b.agents.length - a.agents.length);
+  }
+
   function vendorState() {
     // Without a log entry the request was stopped on the operator's side and never arrived.
     const seen = [...requests.filter((r) => r.receipt), ...outside].sort((a, b) => b.at - a.at);
-    const visitors = new Map();
-    for (const r of seen) {
-      if (r.test || r.outside) continue;
-      const v = visitors.get(r.agent) ?? { id: r.agent, chain: r.chain, person: r.person, observed: 0, admitted: 0, refused: 0, lastSeen: r.at, places: [] };
-      v[r.outcome]++;
-      const { name } = places.get(r.action);
-      if (!v.places.includes(name)) v.places.push(name);
-      visitors.set(r.agent, v);
-    }
     return {
       version, startedAt: meta.startedAt,
       places: [...places.values()].map((p) => {
@@ -657,10 +740,7 @@ export function createWorkspace({ base, person, store }) {
         };
       }),
       requests: seen.map(requestView),
-      agents: [...visitors.values()].map((v) => {
-        const a = agents.get(v.id);
-        return { ...v, blocked: !!a.blocked, stopped: lineage(a).some((x) => x.stopped), removed: !!a.removed, blockedAbove: lineage(a).some((x) => x !== a && x.blocked) };
-      }),
+      users: agentUsers(seen), usage: [...usage.values()].map(({ id, ...u }) => u),
       log: { entries: audit.entries.length },
       providers: [...providers].map(([origin, p]) => ({ origin, name: p.name, on: p.on, sample: !!p.sample })),
       tests: Object.entries(TESTS).map(([id, t]) => ({ id, label: t.label })),
@@ -722,6 +802,12 @@ export function createWorkspace({ base, person, store }) {
     ['POST', /^\/api\/vendor\/agents\/(\w+)\/block$/, ([id], b) => {
       need(typeof b.blocked === 'boolean', 'Choose block or allow.');
       agentOr404(id).blocked = b.blocked; publishStops(); return { ok: true };
+    }],
+    ['POST', /^\/api\/vendor\/users\/block$/, (_, b) => {
+      need(typeof b.blocked === 'boolean', 'Choose block or allow.');
+      need([...agents.values()].some((a) => answers(a) === b.user), 'That agent user does not exist.', 404);
+      if (b.blocked) blockedUsers.add(b.user); else blockedUsers.delete(b.user);
+      publishStops(); return { ok: true };
     }],
     ['POST', /^\/api\/vendor\/samples$/, () => addSamples(true)],
     ['POST', /^\/api\/vendor\/places$/, (_, b) => addPlace(b)],
@@ -792,6 +878,7 @@ export function createWorkspace({ base, person, store }) {
         reason: req.provider ? 'Its provider’s signature checked out.' : roamed ? 'It showed nothing Hallmark could check, and Freeroam let it through.' : 'It did not show a pass that meets this barricade.',
         ...(entry ? { receipt: { seq: entry.seq, hash: entry.hash } } : {}),
       });
+      tally(outside[0]);
       store.put('outside', outside[0].id, outside[0]);
       for (const old of outside.splice(LIMIT.outside)) store.drop('outside', old.id);
       save();
@@ -989,7 +1076,21 @@ export function createWorkspace({ base, person, store }) {
     const note = Buffer.from('# Supplier summary\n\nWritten by the Research agent.\n');
     sealWork(scout, { name: 'supplier-summary.md', file: note.toString('base64') });
     const pay = await addRequest({ agent: buyer.id, action: 'payments', amount: 42_00 });
-    if (decideAll) await decide(pay.id, true, 'root'); else await addRequest({ agent: root.id, action: 'delete' });
+    if (!decideAll) { await addRequest({ agent: root.id, action: 'delete' }); return { ok: true }; }
+    await decide(pay.id, true, 'root');
+    // A vendor sees many agent users, so it gets a few more to compare.
+    for (const [owner, team] of SAMPLE_USERS) {
+      let top;
+      for (const [name, caps, visits] of team) {
+        const a = addAgent({ name, caps, parent: top?.id, limit: top ? undefined : 500_00 }, owner);
+        top ??= a;
+        for (const [action, amount] of visits) {
+          if (!places.has(action)) continue;
+          let r = await addRequest({ agent: a.id, action, amount });
+          while (r.outcome === 'waiting') r = await decide(r.id, true);
+        }
+      }
+    }
     return { ok: true };
   }
 
@@ -999,6 +1100,10 @@ export function createWorkspace({ base, person, store }) {
   for (const a of running().filter((x) => !x.parent)) {
     const used = requests.filter((r) => r.root === a.id && r.at >= a.imprintedAt && SPENT.includes(r.outcome) && r.mode !== 'freeroam');
     gateway.restoreAttestation(a.attestation, { req: used.length, cost: used.reduce((n, r) => n + r.amount, 0) });
+  }
+  if (!meta.counted) {
+    for (const r of [...outside, ...requests].reverse()) if (r.outside || r.receipt) tally(r);
+    meta.counted = true;
   }
   publishStops();
   save();

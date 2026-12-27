@@ -115,7 +115,7 @@ export function openStorage({ dir, secret, preview }) {
     });
     return {
       load() {
-        const out = { agent: [], place: [], request: [], seal: [], outside: [] };
+        const out = { agent: [], place: [], request: [], seal: [], outside: [], usage: [] };
         for (const { kind, id, body } of q.rows.all(ws)) {
           const text = SECRET.has(kind) ? unbox(label(kind, id), body) : body.toString('utf8');
           if (kind === 'meta') out.meta = JSON.parse(text); else out[kind].push(JSON.parse(text));

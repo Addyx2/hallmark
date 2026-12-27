@@ -154,21 +154,20 @@ export async function onSealCheck(e, draw) {
 
 // ---- overview pieces ----
 
-const DAYS = 14;
-const dayStart = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime() / 1000; };
-export const recent = (requests) => requests.filter((r) => r.at >= dayStart(DAYS - 1));
-/** Requests a day for two weeks, stacked by what happened to them. */
-export function chart(requests) {
-  const kinds = [['observed', 'Roamed'], ['admitted', 'Admitted'], ['refused', 'Refused']];
-  const days = Array.from({ length: DAYS }, (_, i) => {
-    const [from, to] = [dayStart(DAYS - 1 - i), dayStart(DAYS - 2 - i)];
-    const of = requests.filter((r) => r.at >= from && r.at < to);
-    return { from, n: kinds.map(([k]) => of.filter((r) => r.outcome === k).length) };
+export const dayStart = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime() / 1000; };
+const WHAT = [['observed', 'Roamed'], ['admitted', 'Admitted'], ['refused', 'Refused']];
+/** Visits a day, stacked by `kinds`. Each row counts once, or as many times as its `n` says. */
+export function chart(rows, { kinds = WHAT, days: span = 14, of = (r, k) => (r.outcome === k ? 1 : 0) } = {}) {
+  const days = Array.from({ length: span }, (_, i) => {
+    const [from, to] = [dayStart(span - 1 - i), dayStart(span - 2 - i)];
+    const here = rows.filter((r) => r.at >= from && r.at < to);
+    return { from, n: kinds.map(([k]) => here.reduce((sum, r) => sum + of(r, k), 0)) };
   });
   const total = (d) => d.n.reduce((a, b) => a + b, 0);
   const top = Math.max(4, ...days.map(total));
+  const every = span > 14 ? 6 : span > 7 ? 3 : 1;
   const say = (d) => `${day(d.from)}: ${kinds.map(([, t], i) => `${d.n[i]} ${t.toLowerCase()}`).join(', ')}`;
   return `<section class="card"><header><h2>Visits a day</h2><ul class="legend">${kinds.map(([k, t]) => `<li><i class="${k}"></i>${t}</li>`).join('')}</ul></header>
-    <div class="chart" role="img" aria-label="Visits a day for the last ${DAYS} days. ${esc(days.filter(total).map(say).join('. ') || 'None yet.')}"><span class="peak">${top}</span>
-    ${days.map((d, i) => `<div class="day" title="${esc(say(d))}"><div class="bars">${d.n.map((n, k) => (n ? `<i class="${kinds[k][0]}" style="height:${(n / top) * 100}%"></i>` : '')).join('')}</div><small>${i % 3 === 1 ? esc(day(d.from)) : ''}</small></div>`).join('')}</div></section>`;
+    <div class="chart" role="img" aria-label="Visits a day for the last ${span} days. ${esc(days.filter(total).map(say).join('. ') || 'None yet.')}"><span class="peak">${top}</span>
+    ${days.map((d, i) => `<div class="day" title="${esc(say(d))}"><div class="bars">${d.n.map((n, k) => (n ? `<i class="${kinds[k][0]}" style="height:${(n / top) * 100}%"></i>` : '')).join('')}</div><small>${(span - 1 - i) % every === 0 ? esc(day(d.from)) : ''}</small></div>`).join('')}</div></section>`;
 }

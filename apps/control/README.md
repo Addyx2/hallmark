@@ -8,9 +8,9 @@ one of each. They are separate accounts, and neither can use the other's part of
 | Page | Use |
 | --- | --- |
 | Overview | Every place, whether it is open, barricaded or closed, and the latest visits. |
-| Freeroam | Open places. Nobody is refused, and visitors that sign their requests are named. |
+| Freeroam | Open places. Nobody is refused, and visitors that sign their requests are named. Shows visits by place and time of day, visits a day, the busiest agent users, and how many agents went on to a barricade, over 7 or 30 days. |
 | Barricades | Guarded places. A visitor needs a responsible person, permission and root approval. Payments and deletions always need a request signed by the agent itself. |
-| Known agents | Who has visited, and blocking. |
+| Agent security | A square for each agent, grouped by agent user and coloured by security level. Block one agent, or everyone an agent user sends. |
 | Proof | The log, evidence and seal checks, and dishonest-visitor tests. |
 
 **Agent user**, at `/agentuser`, for people who run agents of any kind:
@@ -31,6 +31,23 @@ npm install && npm run start:control   # http://127.0.0.1:4330/
 
 That starts a **preview**. Without an email service, sign-in codes appear on screen, so an
 email address proves nothing: do not keep anything private in it.
+
+## Security levels
+
+A level is a rule applied to the vendor's own records from the last 30 days, not a score or a
+prediction. The rules are in [security.mjs](security.mjs).
+
+| Level | Meaning |
+| --- | --- |
+| High risk | Its pass, approval or signature failed a check, or it tried a barricade with no proof. |
+| Check | A real agent refused for asking beyond its permission or limit, or one that visited many places in a minute. Also visitors that show nothing. |
+| Basic | Only roamed, or is signed for by an outside provider. |
+| Good | Passed a barricade with a full pass. |
+| Strong | Passed a barricade that also needs a signed request. |
+| Stopped | Blocked, paused or removed. |
+
+A bad pass sent from outside is never held against the agent it names, because anyone could
+put another agent's name on it. Agents blocked by a vendor can still roam.
 
 ## Run it for real
 
@@ -70,6 +87,9 @@ One SQLite file. Agent and workspace private keys are encrypted; connection keys
 and codes are kept only as hashes. The log can only be added to, and is checked for edits
 and missing entries each time a workspace opens. A request cut off by a restart is marked
 interrupted and still counts as spent, because the vendor may have received it.
+
+Freeroam's analytics use hourly counts, kept for 90 days. They leave out the vendor's own tests.
+The list of outside visitors keeps the latest 200, but the counts include them all.
 
 ## Limits
 

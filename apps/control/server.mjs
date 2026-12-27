@@ -15,7 +15,7 @@ import { createWorkspace, Problem, need, json, fail, readBody, keyHash, bearer }
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' };
 // Under /app/, because the pages share an address with the Hallmark site.
-const FILES = ['app.js', 'agents.js', 'vendor.js', 'shared.js', 'icons.js', 'styles.css', 'start.css', 'icon.svg'];
+const FILES = ['app.js', 'agents.js', 'vendor.js', 'shared.js', 'usage.js', 'icons.js', 'styles.css', 'start.css', 'icon.svg'];
 // A vendor and an agent user each reach their own side of the API and nothing of the other.
 const SIDE = { vendor: '/api/vendor', agentuser: '/api/operator' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
